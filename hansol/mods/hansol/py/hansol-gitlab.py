@@ -17,7 +17,8 @@ import urllib.request
 
 def git(root, *args, stdin=None):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-    r = subprocess.run(["git", "-C", root, *args], input=stdin, capture_output=True, text=True, timeout=20, env=env)
+    r = subprocess.run(["git", "-C", root, *args], input=stdin, capture_output=True, text=True, timeout=20, env=env,
+                       creationflags=0x08000000 if os.name == "nt" else 0)  # CREATE_NO_WINDOW: no console window from a GUI parent
     return r.returncode, r.stdout
 
 

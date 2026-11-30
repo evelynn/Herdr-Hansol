@@ -29,7 +29,8 @@ def run(cmd, timeout=45, scrub_herdr=False):
     if scrub_herdr:  # claude's wrapper starts the approval supervisor inside herdr; a help text needs none
         for k in [k for k in env if k.upper().startswith('HERDR')]:
             env.pop(k)
-    r = subprocess.run([exe, *cmd[1:]], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+    r = subprocess.run([exe, *cmd[1:]], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env,
+                       creationflags=0x08000000 if os.name == 'nt' else 0)  # CREATE_NO_WINDOW: no console window from a GUI parent
     out = ANSI.sub('', (r.stdout or b'').decode('utf-8', 'replace') + '\n' + (r.stderr or b'').decode('utf-8', 'replace'))
     if r.returncode:
         raise RuntimeError(f'{cmd[0]} exit {r.returncode}: {out.strip()[-120:]}')

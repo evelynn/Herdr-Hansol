@@ -9,6 +9,7 @@ import { RAD, P, STATE, dot, platformIcon, answeredView } from "./common.js";
 import { iconBtn, inlineRename, renameState, splitHandle } from "./ui.js";
 import { cleanWidths, LEFT_W, ellipsize, nameEm, clipName, tidyCut, UI, PANEL_HINT } from "./ui-rules.js";
 import { icon } from "./icons.js";
+import { openTerminalWindow } from "./terminal-window.js";
 
 export const LEFT_PAD = 48, PANEL_W = 280, PANEL_STRIP_W = 36,PANEL_ROWS_MAX = 40;
 export const PANEL_FLASH_MS = 8000; // ★104 U12 a message under the heading stays 8 s
@@ -427,7 +428,7 @@ export class PanelPart {
       // ★104 U5/U6: the pencil / trash show on hover or after "⋯" (not just because the row is chosen: the name keeps its room); "⋯" is always there, pale
       const dragging = this.pdrag?.address === r.address, acts = hover === r.key || this.rowMore === r.key, show = acts || on, ren = !!this.renaming && this.renaming.id != null && this.renaming.id === r.id ? this.renaming : null;
       const click = ag ? (_e, cx2) => { cx2.stop_propagation(); this.rowMore = null; if (on) { this.closePanel(cx2); return; } this.termPick = null; this.select(ag, cx2); }
-        : (_e, cx2) => { cx2.stop_propagation(); this.termPick = on ? null : { address: r.address, name: r.label }; if (!on) { this.open = false; } cx2.notify(); };
+        : (_e, cx2) => { cx2.stop_propagation(); this.rowMore = null; this.termPick = null; this.open = false; openTerminalWindow(r.address, r.label); cx2.notify(); }; // 2026-12-01 a shell / sub-agent row: the satellite's terminal window too (the old shell window is no longer used)
       const nest = r.nest ?? 0, grip = isDraggable(r), tg = rowTags(W, r, { ag: !!ag, acts, ren: !!ren, show, more: on });
       const fold = r.kids > 0 ? div().id(`pn-fold-${r.address}`).flex_none().w(UI.hit).h(BTN).flex().items_center().justify_center().rounded(4).cursor_pointer().hover((s) => s.bg(P.line))
         .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); const f = (this.panelFolded ??= new Set()); if (f.has(r.address)) f.delete(r.address); else f.add(r.address); cx2.notify(); })
