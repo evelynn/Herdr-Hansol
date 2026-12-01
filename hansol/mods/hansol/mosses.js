@@ -14,7 +14,7 @@ import { hc, setShared, shared, notify, window as herdrWindow } from "herdr";
 import { P, stateOf, blockedText, platform, STATE, activityText } from "./common.js";
 import { answerOnce, answerLocked, KEY_NOT_SENT, seenNext, approvalPlan } from "./approve.js";
 import { openTerminalWindow } from "./terminal-window.js";
-import { NEON, RULE, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag } from "./mz-ui.js";
+import { NEON, RULE, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag, shape } from "./mz-ui.js";
 import { icon } from "./icons.js";
 import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, warpVeil, clusterHome, clusterRooms, clusterDrop, pushWork, pastWork, sameWork } from "./mosses-model.js";
 import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
@@ -55,10 +55,10 @@ function ellipses(list, dash) {
 // The one button shape: 26 px high, two opposite corners cut at 45 degrees (a path: fill + a 1 px line). kind: "line" | "ok" (amber, filled) | "no" (rose line).
 function button(id, label, kind, press) {
   const amber = STATE.blocked.color, k = { line: ["#0f1c30d0", EDGE + "aa", "#e8f0fa", EDGE + "2e"], ok: [amber, "#ffd9a8", "#140c00", "#ffb45e"], no: ["#2a0c1cb0", ROSE + "bb", ROSE, ROSE + "30"] }[kind];
-  const w = Math.ceil(textW(label, 12) + 34), h = 26, c = 10, pts = cutBox(w, h, c);
+  const w = Math.ceil(textW(label, 12) + 34), h = 26, c = 10, at = (path, colour) => globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h);
   return div().id(id).relative().flex_none().w(w).h(h).cursor_pointer()
-    .child(paint(PathBuilder.fill().add_polygon(pts, true), k[0]).absolute().left(0).top(0).w(w).h(h))
-    .child(paint(PathBuilder.stroke(1).add_polygon(pts, true), k[1]).absolute().left(0).top(0).w(w).h(h))
+    .child(at(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), k[0]))
+    .child(at(shape(`cut-line|${w}|${h}|${c}`, () => PathBuilder.stroke(1).add_polygon(cutBox(w, h, c), true)), k[1]))
     .child(div().id(`${id}-in`).absolute().left(c).top(3).w(w - c * 2).h(h - 6).flex().items_center().justify_center().whitespace_nowrap().text_size(12).font_family(KO).font_weight(700).text_color(k[2]).hover((s) => s.bg(k[3])).child(label))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); press(cx); });
 }
@@ -117,10 +117,23 @@ const MOON_FACE = [
 const MOON_CRATERS = [circle(-0.29, -0.21, 0.22, 7), circle(0.16, -0.43, 0.13, 6)];
 const PROBE = [[0, -4.8], [2, -1.5], [5.4, 0], [2, 1.5], [0, 4.8], [-2, 1.5], [-5.4, 0], [-2, -1.5]];
 const alpha = (v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, "0");
+// A system's orbit lines at the tilt T (ar: the orbits' reach): the far half fainter, broken where the planet's disc hides it; the near half over the disc.
+// 2026-12-02 built once per shape and kept (shape, mz-ui.js): the floor paints them while the plane stands still, the moons' view only while it is turned.
+// (They were rebuilt in every frame of the moons' view: about half its cost, and a frame over the App's ~50 ms render limit is shown as "interrupted".)
+function orbitLines(o, ar, T) {
+  const key = `${o.cx}|${o.cy}|${o.R}|${T}|${ar}`, pt = (a, q) => [o.cx + a * Math.cos(q), o.cy + a * T * Math.sin(q)];
+  return [[shape(`orbit-far|${key}`, () => { let b = PathBuilder.stroke(1);
+    for (const a of ar) { let run = []; for (let j = 0; j <= 48; j++) { const p = pt(a, Math.PI + (j / 48) * Math.PI); if (Math.hypot(p[0] - o.cx, p[1] - o.cy) < o.R - 1) { if (run.length > 1) b = b.add_polygon(run, false); run = []; } else run.push(p); }
+      if (run.length > 1) b = b.add_polygon(run, false); }
+    return b; }), o.colour + "3c"],
+  [shape(`orbit-near|${key}`, () => { let b = PathBuilder.stroke(1); for (const a of ar) b = b.add_polygon(Array.from({ length: 49 }, (_, j) => pt(a, (j / 48) * Math.PI)), false); return b; }), o.colour + "8a"]];
+}
 class MzOrbit extends View {
   // about 30 frames a second (the orbits are slow); 60 while something arrives, leaves or the plane is turned
   init(_p, cx) { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false || t - last < (SCENE.fxUntil > t ? 15 : ORBIT_MS)) return; last = t; c.notify(); }); }
-  render() {
+  render() { const t0 = Date.now(); if (SCENE.drawing) SCENE.cut = (SCENE.cut ?? 0) + 1; SCENE.drawing = true; const el = this.draw(); SCENE.drawing = false; SCENE.ms = (SCENE.ms ?? 0) + Date.now() - t0; return el; }
+  // (hansol.mosses:stat: ms = the time drawn; cut = frames the App stopped over its render limit, shown as "interrupted": they never reach their end)
+  draw() {
     const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden();
     const ms = Date.now(); SCENE.ghosts = SCENE.ghosts.filter((g) => ms - g.at < FX_MS);
     if (!SCENE.on || (!SCENE.bodies.length && !SCENE.ghosts.length && !SCENE.orbits?.length)) return el;
@@ -128,14 +141,8 @@ class MzOrbit extends View {
     const now = ms / 1000, T = SCENE.tilt, put = (b, colour) => el.child(paint(b, colour).absolute().left(0).top(0).w(W).h(H));
     const OR = SCENE.orbits ?? [];
     const ARS = OR.map((o) => ringsAr(o.A1, o.A2, o.R, o.nr, T));
-    { const lines = new Map(), add = (key, pts) => { if (pts.length > 1) lines.set(key, (lines.get(key) ?? PathBuilder.stroke(1)).add_polygon(pts, false)); };
-      OR.forEach((o, i) => ARS[i].forEach((a) => { let run = [], front = []; // the far half fainter and hidden behind the planet's disc, the near half over it
-        for (let j = 0; j <= 48; j++) { const q = Math.PI + (j / 48) * Math.PI, px = o.cx + a * Math.cos(q), py = o.cy + a * T * Math.sin(q); if (Math.hypot(px - o.cx, py - o.cy) < o.R - 1) { add(o.colour + "3c", run); run = []; } else run.push([px, py]); }
-        add(o.colour + "3c", run);
-        for (let j = 0; j <= 48; j++) { const q = (j / 48) * Math.PI; front.push([o.cx + a * Math.cos(q), o.cy + a * T * Math.sin(q)]); }
-        add(o.colour + "8a", front); }));
-      for (const [colour, b] of lines) put(b, colour); }
-    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), lead = PathBuilder.stroke(1), ends = PathBuilder.fill();
+    if (SCENE.liveLines) OR.forEach((o, i) => { for (const [path, colour] of orbitLines(o, ARS[i], T)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(W).h(H)); }); // (the plane is turned: the floor does not follow)
+    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), lead = PathBuilder.stroke(1);
     let hot = null, mark = null, sub = null, shell = null, act = null, companionRim = null, terminal = null, prompt = null, nBody = 0;
     const at = new Map(), burst = []; SCENE.last = new Map();
     const trail = [PathBuilder.stroke(1.6), PathBuilder.stroke(1.4), PathBuilder.stroke(1.2)], used = [0, 0, 0], rings = new Map(), hits = [];
@@ -156,7 +163,7 @@ class MzOrbit extends View {
           if (s < 0 && Math.hypot(px - b.cx, py - b.cy) < b.R + 4) run = null; else { if (!run) { run = []; runs.push(run); } run.push([px, py]); } }
         const isHot = SCENE.hot === b.a.id;
         for (const pts of runs) if (pts.length > 1) { if (isHot) hot = (hot ?? PathBuilder.stroke(1.4)).add_polygon(pts, false); else lead = lead.add_polygon(pts, false); }
-        ends = ends.add_polygon(circle(b.lx, b.ly, 1.6, 8), true); }
+      }
       at.set(b.a.id, [x, y]);
       if (under(x, y, s)) continue;
       const state = stateOf(b.a), sk = state.key;
@@ -208,7 +215,8 @@ class MzOrbit extends View {
       if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
     }
     trail.forEach((b, k) => { if (used[k]) put(b, PALE + ["8c", "4a", "20"][k]); });
-    put(lead, PALE + "30"); put(ends, EDGE + "90");
+    put(lead, PALE + "30");
+    if (B.length) { const ends = B.map((b) => [b.lx, b.ly]); el.child(globalThis.window.paint_path(shape(`plate-ends|${ends.join(";")}`, () => ends.reduce((d, [x, y]) => d.add_polygon(circle(x, y, 1.6, 8), true), PathBuilder.fill())), EDGE + "90").absolute().left(0).top(0).w(W).h(H)); } // (the plates stand still: their dots are kept)
     if (hot) put(hot, EDGE);
     if (nBody) { put(dark, "#203550"); put(lit, "#b0c7df"); put(craters, "#647e9a"); }
     if (mark) put(mark, EDGE);
@@ -508,7 +516,7 @@ export class MossesPart {
     list = list ?? []; m.nFloor = (m.nFloor ?? 0) + 1;
     { const rq = shared("hansol.mosses"); if (rq?.at && rq.at !== m.cmdAt) { m.cmdAt = rq.at; if (now - rq.at < 15000) { // a review command (herdr-app do hansol.mosses:<what>, room.js)
       const [what, arg] = String(rq.cmd).split(":");
-      if (what === "peek") m.peek = arg !== "off"; else if (what === "boot") { m.bootAt = now; this.mzBusy(BOOT_MS + 2000); } else if (what === "stat") cx.timer.after(0, () => setShared("hansol.mzStat", { n: SCENE.n ?? 0, floor: m.nFloor, draw: this.drawMs ?? null, at: Date.now() })); else if (what === "fx") SCENE.fx = now + 30000; else if (what === "openid") m.openId = String(rq.cmd).slice(7); else if (what === "lock") m.lockN = Number(arg) || 0; else if (what === "open") m.openN = Number(arg) || 0; else if (what === "enter") { m.enterN = arg == null ? -1 : Number(arg) || 0; WARP.nextSlow = Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1); } // enter:<n>[:<slow>] (slow: the warp n times slower, for the review pictures) else if (what === "view") { const [, yw, tl] = String(rq.cmd).split(":"); SCENE.yaw = Number(yw) || 0; SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, Number(tl) || TILT)); } else if (what === "order") { const [, f, t] = String(rq.cmd).split(":"); m.orderReq = [Number(f) - 1, Number(t) - 1]; } // view:<yaw>:<tilt> = as a drag on the empty floor; order:<from>:<to> = as a planet dragged to another place (1-based) // enter:<n> = into the n-th system, enter:0 = back to the cluster // lock:<n> = lock the n-th satellite without opening its channel
+      if (what === "peek") m.peek = arg !== "off"; else if (what === "boot") { m.bootAt = now; this.mzBusy(BOOT_MS + 2000); } else if (what === "stat") cx.timer.after(0, () => setShared("hansol.mzStat", { n: SCENE.n ?? 0, orbitMs: SCENE.ms ?? 0, orbitCut: SCENE.cut ?? 0, floor: m.nFloor, draw: this.drawMs ?? null, at: Date.now() })); else if (what === "fx") SCENE.fx = now + 30000; else if (what === "openid") m.openId = String(rq.cmd).slice(7); else if (what === "lock") m.lockN = Number(arg) || 0; else if (what === "open") m.openN = Number(arg) || 0; else if (what === "enter") { m.enterN = arg == null ? -1 : Number(arg) || 0; WARP.nextSlow = Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1); } // enter:<n>[:<slow>] (slow: the warp n times slower, for the review pictures) else if (what === "view") { const [, yw, tl] = String(rq.cmd).split(":"); SCENE.yaw = Number(yw) || 0; SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, Number(tl) || TILT)); } else if (what === "order") { const [, f, t] = String(rq.cmd).split(":"); m.orderReq = [Number(f) - 1, Number(t) - 1]; } // view:<yaw>:<tilt> = as a drag on the empty floor; order:<from>:<to> = as a planet dragged to another place (1-based) // enter:<n> = into the n-th system, enter:0 = back to the cluster // lock:<n> = lock the n-th satellite without opening its channel
     } } }
     const x0 = Math.max(this.termPanel && !this.demo?.() ? this.panelWidth() : 0, m.peek ? Math.round(left.width * 0.49) : 0); // peek: the review pictures (the console in the right half)
     const W = Math.max(0, left.width - this.fitMargin() - x0), H = left.height;
@@ -598,7 +606,7 @@ export class MossesPart {
     const el = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(), lh = big ? 66 : 50, m = this.mz, now = Date.now(), pd = m.pdrag?.on && !big ? m.pdrag : null, orbits = [], bodies = [];
     // 2026-11-27 the cluster in 3D: each system a star at its own place (no rows); a drag on the empty floor turns the whole cluster (mosses-model.js clusterRooms)
     if (!big && (SCENE.yaw !== 0 || SCENE.tilt !== TILT)) { SCENE.yaw = 0; SCENE.tilt = TILT; } // the cluster is always seen from the same side (a system's turned orbits do not come along)
-    const nps = shown.map((s) => s.rings.reduce((t, r) => t + r.length, 0)), sizes = nps.map(clusterSize);
+    const nps = shown.map((s) => s.rings.reduce((t, r) => t + r.length, 0)), sizes = nps.map(clusterSize), liveLines = big && !!m.rdrag?.on;
     const Ps = big ? [] : this.mzPlaces(shown), rooms = big ? [{ x: 0, y: 0, w, h, d: 0, f: 1 }] : clusterRooms(Ps, 0, TILT, w, h, sizes);
     m.cl = big ? null : { x, y, w, h, keys: shown.map((s) => s.key), Ps, sizes, off: new Map() };
     const look = planetsFor(systems.map((s) => s.key)); // every work space its own planet (taken over the whole cluster, so it keeps it inside)
@@ -612,10 +620,11 @@ export class MossesPart {
       const zk = big ? 1 : g.k, plh = lh * zk; // (zoomed: the plates scale with the system)
       const ask = s.units.filter((a) => a.status === "blocked").length, done = s.units.filter((a) => a.status === "done").length;
       if (this.mzMenuOpen?.key === s.key && !this.mzMenuOpen.board) menuAt = [s, cx0, cy0, R];
-      orbits.push({ cx: cx0, cy: cy0, R, A1, A2, nr, colour: ask ? amber : PALE, i, np: nps[i], src: `${A}/planet-${look.get(s.key)}.png` }); // the orbit lines follow the tilt: drawn by the moons' view (MzOrbit), not here
+      const orbit = { cx: cx0, cy: cy0, R, A1, A2, nr, colour: ask ? amber : PALE, i, np: nps[i], src: `${A}/planet-${look.get(s.key)}.png` }; orbits.push(orbit);
       el.child(image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;
       el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
+      if (!liveLines) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
       if (big) el.child(div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })); // the entered planet: only the right-press menu (a left drag still turns the view)
       if (!big) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
         const go = (c2) => { if (this.justDragged?.()) return; this.mzWarpTo(s.key, x + cx0, y + cy0, c2, IMG); };
@@ -656,7 +665,7 @@ export class MossesPart {
     this.mzTop = menuAt ? this.mzCallout(x, y, ...menuAt, w, h) : null;
     root.child(el);
     m.look = look;
-    Object.assign(SCENE, { on: true, w, h, bodies, orbits, open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
+    Object.assign(SCENE, { on: true, w, h, bodies, orbits, liveLines, open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
   }
 
   // The inbox's requests; review (hansol.mosses:fx): a made-up request with three choices, to look at the buttons (its address does not exist: a press sends nothing).

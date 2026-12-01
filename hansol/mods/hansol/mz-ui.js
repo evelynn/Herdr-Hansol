@@ -16,16 +16,21 @@ export const isMz = () => { try { return ["mosses", "terminal"].includes(shared(
 
 // A text's width estimate (CJK a full em, a space a third, others 0.6 em): fixed-size plates are cheaper than rows sized by their content.
 export const textW = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.6), 0);
-const paint = (b, colour) => globalThis.window.paint_path(b.build(), colour);
+const paint = (path, colour) => globalThis.window.paint_path(path, colour);
+// 2026-12-02 built paths kept by shape: the same plates and lines are drawn on every refresh, and building a path costs more than painting it.
+// key: the shape (its kind and sizes, never its colour); make: () => a PathBuilder. (Cleared when it grows: a turned plane makes a new shape per frame.)
+const BUILT = new Map();
+export const shape = (key, make) => { let p = BUILT.get(key); if (!p) { if (BUILT.size > 600) BUILT.clear(); p = make().build(); BUILT.set(key, p); } return p; };
 export const cutBox = (w, h, c) => [[c, 0.5], [w - 0.5, 0.5], [w - 0.5, h - c], [w - c, h - 0.5], [0.5, h - 0.5], [0.5, c]];
 // A fixed-size cut plate (fill + 1 px line); the caller adds its content (absolute) on top.
 export const cutPlate = (w, h, c, fill, line) => {
-  const pts = cutBox(w, h, c), at = (e) => e.absolute().left(0).top(0).w(w).h(h);
-  return div().relative().flex_none().w(w).h(h).child(at(paint(PathBuilder.fill().add_polygon(pts, true), fill))).child(at(paint(PathBuilder.stroke(1).add_polygon(pts, true), line)));
+  const at = (e) => e.absolute().left(0).top(0).w(w).h(h);
+  return div().relative().flex_none().w(w).h(h).child(at(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill)))
+    .child(at(paint(shape(`cut-line|${w}|${h}|${c}`, () => PathBuilder.stroke(1).add_polygon(cutBox(w, h, c), true)), line)));
 };
 // The ends of a cut row: as wide as its content (a wedge each side, the middle a bordered strip).
-const wedge = (h, c, fill, line, right) => { const pts = right ? [[0, 0.5], [c - 0.5, 0.5], [c - 0.5, h - c], [0, h - 0.5]] : [[c, 0.5], [0.5, c], [0.5, h - 0.5], [c, h - 0.5]], at = (e) => e.absolute().left(0).top(0).w(c).h(h);
-  return div().relative().flex_none().w(c).h(h).child(at(paint(PathBuilder.fill().add_polygon(pts, true), fill))).child(at(paint(PathBuilder.stroke(1).add_polygon(pts, false), line))); };
+const wedge = (h, c, fill, line, right) => { const pts = () => right ? [[0, 0.5], [c - 0.5, 0.5], [c - 0.5, h - c], [0, h - 0.5]] : [[c, 0.5], [0.5, c], [0.5, h - 0.5], [c, h - 0.5]], at = (e) => e.absolute().left(0).top(0).w(c).h(h), key = `${right}|${h}|${c}`;
+  return div().relative().flex_none().w(c).h(h).child(at(paint(shape(`wedge-fill|${key}`, () => PathBuilder.fill().add_polygon(pts(), true)), fill))).child(at(paint(shape(`wedge-line|${key}`, () => PathBuilder.stroke(1).add_polygon(pts(), false)), line))); };
 export const cutRow = (el, h, c, fill, line, mid) => el.child(wedge(h, c, fill, line, false)).child(mid.flex_none().h(h).bg(fill).border_t(1).border_b(1).border_color(line)).child(wedge(h, c, fill, line, true));
 // A small label (a state, a count, a tab): its colour's faint fill and line, corners cut. strong: the line at full strength (a lit button's neon).
 // A fixed-size plate (2 paths; a cut row is 4): the status panel draws many of these on every refresh (2026-11-28: 4-path tags made the floor's
