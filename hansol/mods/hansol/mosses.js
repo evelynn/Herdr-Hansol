@@ -98,12 +98,9 @@ function clusterGeom(ox, oy, np, k = 1) {
   const cx0 = ox + (6 + CL.A1) * k, cy0 = oy + CL.NAME * k + body / 2, lx0 = cx0 + (CL.A1 + CL.GAP) * k;
   return { k, cx0, cy0, lx0, lw: CL.LW * k, A1: CL.A1 * k, A2: CL.A2 * k, R: CL.R * k, IMG: CL.R * 3.2 * k, ply: cy0 - ((ph + (np > CL.PLATES ? 20 : 0)) * k) / 2, nx: ox + 6 * k, ny: oy };
 }
-// The cluster's camera (2026-11-27): the view's direction is fixed (no turning); a drag on the empty floor moves the view, the wheel zooms round the pointer.
-// The rooms are laid out at zoom 1 (clusterRooms), then the camera scales them about the scene's middle and shifts them.
-const ZOOM_MIN = 0.6, ZOOM_MAX = 1.8;
-const camRooms = (rooms, W, H, cam) => rooms.map((r) => ({ ...r, x: W / 2 + (r.x - W / 2) * cam.z + cam.x, y: H / 2 + (r.y - H / 2) * cam.z + cam.y, w: r.w * cam.z, h: r.h * cam.z, f: r.f * cam.z }));
+// The cluster's view is fixed (2026-12-01, user): no zoom, no moving, no turning; a planet is dragged to another place, 자동 정렬 lays them out again.
 const PLACE_KEY = "hansol.mzPlace"; // 2026-11-27 where the person put each work space in the cluster ({ key: [X, Y, Z] }, kept between starts)
-const SCENE = { on: false, w: 0, h: 0, bodies: [], hot: null, yaw: 0, tilt: TILT, cam: { z: 1, x: 0, y: 0 }, ghosts: [], last: new Map(), fxUntil: 0 };
+const SCENE = { on: false, w: 0, h: 0, bodies: [], hot: null, yaw: 0, tilt: TILT, ghosts: [], last: new Map(), fxUntil: 0 };
 const circle = (x, y, r, n = 18) => { const pts = []; for (let i = 0; i < n; i++) { const q = (i / n) * Math.PI * 2; pts.push([x + r * Math.cos(q), y + r * Math.sin(q)]); } return pts; };
 const alpha = (v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, "0");
 class MzOrbit extends View {
@@ -115,13 +112,7 @@ class MzOrbit extends View {
     if (!SCENE.on || (!SCENE.bodies.length && !SCENE.ghosts.length && !SCENE.orbits?.length)) return el;
     SCENE.n = (SCENE.n ?? 0) + 1;
     const now = ms / 1000, T = SCENE.tilt, put = (b, colour) => el.child(paint(b, colour).absolute().left(0).top(0).w(W).h(H));
-    let OR = SCENE.orbits ?? [];
-    if (SCENE.spin && SCENE.cluster) { // the view is being moved: each system's place follows the camera every frame, and its planet is drawn here (the floor leaves it out), far ones first
-      const c = SCENE.cluster, rooms = camRooms(c.base, c.w, c.h, SCENE.cam);
-      OR = OR.map((o) => { const r = rooms[o.i]; if (!r) return o; const g = clusterGeom(r.x, r.y, o.np, r.f); return { ...o, cx: g.cx0, cy: g.cy0, R: g.R, A1: g.A1, A2: g.A2, IMG: g.IMG, d: r.d }; });
-      for (const o of [...OR].sort((p, q) => (p.d ?? 0) - (q.d ?? 0))) {
-        el.child(image(`${A}/glow-blue.png`).absolute().left(o.cx - o.R * 2.6).top(o.cy - o.R * 2.6).w(o.R * 5.2).h(o.R * 5.2).opacity(0.28));
-        el.child(image(o.src).absolute().left(o.cx - o.IMG / 2).top(o.cy - o.IMG / 2).w(o.IMG).h(o.IMG).opacity(0.78 + 0.11 * ((o.d ?? 0) + 1))); } }
+    const OR = SCENE.orbits ?? [];
     const ARS = OR.map((o) => ringsAr(o.A1, o.A2, o.R, o.nr, T));
     { const lines = new Map(), add = (key, pts) => { if (pts.length > 1) lines.set(key, (lines.get(key) ?? PathBuilder.stroke(1)).add_polygon(pts, false)); };
       OR.forEach((o, i) => ARS[i].forEach((a) => { let run = [], front = []; // the far half fainter and hidden behind the planet's disc, the near half over it
@@ -145,7 +136,7 @@ class MzOrbit extends View {
       if (born >= 0.5) for (let k = 0; k < 3; k++) { const pts = []; // the trail: three pieces along the orbit behind the moon, each fainter
         for (let i = 0; i <= 5; i++) { const a = q - (k * 5 + i) * 0.045, sn = Math.sin(a), px = b.cx + b.ar * Math.cos(a), py = b.cy + b.ar * T * sn; if (!under(px, py, sn)) pts.push([px, py]); }
         if (pts.length > 1) { trail[k] = trail[k].add_polygon(pts, false); used[k]++; } }
-      if (!SCENE.spin) { const ex = b.lx - 28, runs = [[[b.lx, b.ly], [ex, b.ly]]]; let run = runs[0]; // (while the view moves the plates are hidden: no lines to them)
+      { const ex = b.lx - 28, runs = [[[b.lx, b.ly], [ex, b.ly]]]; let run = runs[0];
         for (let i = 1; i <= 14; i++) { const px = ex + ((x - ex) * i) / 14, py = b.ly + ((y - b.ly) * i) / 14;
           if (s < 0 && Math.hypot(px - b.cx, py - b.cy) < b.R + 4) run = null; else { if (!run) { run = []; runs.push(run); } run.push([px, py]); } }
         const isHot = SCENE.hot === b.a.id;
@@ -359,17 +350,10 @@ export class MossesPart {
     if (!m.place) { try { m.place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "{}") ?? {}; } catch { m.place = {}; } }
     return shown.map((s, i) => { const p = m.place[s.key]; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : clusterHome(i, shown.length, s.key); });
   }
-  // 자동 정렬: every work space back to its place in the automatic spread (clusterHome), the view back to 100%.
+  // 자동 정렬: every work space back to its place in the automatic spread (clusterHome).
   mzAutoArrange(cx) {
     const m = this.mz; m.place = {}; try { localStorage.setItem(PLACE_KEY, "{}"); } catch {}
-    Object.assign(SCENE.cam, { z: 1, x: 0, y: 0 }); this.mzLog("작업 공간 자동 정렬"); cx.notify();
-  }
-  // The wheel over the cluster zooms round the pointer (the point under it stays put).
-  mzZoom(e, cx) {
-    const m = this.mz, c = m?.cl, p = e?.local_position, dy = Number(e?.delta?.y) || 0; if (!c || m.viewKey != null || !p || !dy) return;
-    const cam = SCENE.cam, z1 = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, cam.z * Math.exp(dy * 0.002))); if (z1 === cam.z) return;
-    const px = p.x - c.x - c.w / 2, py = p.y - c.y - c.h / 2, wx = (px - cam.x) / cam.z, wy = (py - cam.y) / cam.z;
-    Object.assign(cam, { z: z1, x: px - wx * z1, y: py - wy * z1 }); cx.notify();
+    this.mzLog("작업 공간 자동 정렬"); cx.notify();
   }
   // ---- dragging on the floor: the empty floor turns the radar plane (left / right: round, up / down: tilt); a planet in the cluster is moved to another place.
   mzDragMove(e, cx) {
@@ -379,7 +363,6 @@ export class MossesPart {
     if (!d.on && Math.hypot(dx, dy) < 5) return;
     const first = !d.on; d.on = true; SCENE.fxUntil = Date.now() + 300; // (the moons' view runs at 60 a second; the floor is redrawn only when what it shows changes)
     if (d === m.pdrag) { d.px = p.x; d.py = p.y; if (first) cx.notify(); return; } // the faded planet left behind (the one under the pointer is the moons' view's)
-    if (m.viewKey == null) { SCENE.cam.x = d.cam.x + dx; SCENE.cam.y = d.cam.y + dy; if (first) cx.notify(); return; } // the cluster: the view moves (the floor hides the plates once; the moons' view follows)
     SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, d.tilt + dy * 0.003));
     SCENE.yaw = d.yaw + dx * 0.008;
     if (first) cx.notify(); // the "시점 초기화" button
@@ -387,9 +370,8 @@ export class MossesPart {
   mzDragEnd(cx) {
     const m = this.mz, pd = m?.pdrag, rd = m?.rdrag; if (!pd && !rd) return;
     m.pdrag = m.rdrag = null;
-    if (pd?.on && m.cl && pd.px != null) { const c = m.cl, i = c.keys.indexOf(pd.key), off = c.off.get(pd.key) ?? [0, 0], cam = SCENE.cam; // where it was let go: the planet's new place (its depth kept), saved
-      const wx = c.w / 2 + (pd.px - c.x - c.w / 2 - cam.x) / cam.z, wy = c.h / 2 + (pd.py - c.y - c.h / 2 - cam.y) / cam.z; // the pointer on the layout at zoom 1
-      if (i >= 0) { m.place = { ...(m.place ?? {}), [pd.key]: clusterDrop(c.Ps, i, wx - off[0] / cam.z, wy - off[1] / cam.z, 0, TILT, c.w, c.h, c.sizes) };
+    if (pd?.on && m.cl && pd.px != null) { const c = m.cl, i = c.keys.indexOf(pd.key), off = c.off.get(pd.key) ?? [0, 0]; // where it was let go: the planet's new place (its depth kept), saved
+      if (i >= 0) { m.place = { ...(m.place ?? {}), [pd.key]: clusterDrop(c.Ps, i, pd.px - c.x - off[0], pd.py - c.y - off[1], 0, TILT, c.w, c.h, c.sizes) };
         try { localStorage.setItem(PLACE_KEY, JSON.stringify(m.place)); } catch {}
         this.mzLog(`작업 공간 위치 변경 · ${pd.title}`); } }
     if (pd?.on || rd?.on) this.dragAt = Date.now(); // (office.js justDragged: the click that ends a drag opens nothing)
@@ -520,8 +502,8 @@ export class MossesPart {
     const RW = wide ? 380 : AW, PW = wide ? AW - RW - 18 : 0, SY = TOP + HEAD, SH = H - SY - 12;
     const root = div().id("mz-root").absolute().left(0).top(0).w(left.width).h(left.height)
       .on_mouse_down("right", (_e, c2) => this.mzMenuClose(c2))
-      .on_mouse_down("left", (e, c2) => { this.mzMenuClose(c2); const p = e?.local_position; if (!p) return; c2.stop_propagation(); m.pdrag = null; m.rdrag = { x: p.x, y: p.y, yaw: SCENE.yaw, tilt: SCENE.tilt, cam: { ...SCENE.cam }, on: false }; }) // (a planet press whose release was missed must not take this drag) // (a press on anything pressable stops before this)
-      .on_mouse_move((e, c2) => this.mzDragMove(e, c2)).on_scroll_wheel((e, c2) => this.mzZoom(e, c2)).on_mouse_up("left", (_e, c2) => this.mzDragEnd(c2)).on_hover((h, c2) => { if (!h) this.mzDragEnd(c2); });
+      .on_mouse_down("left", (e, c2) => { this.mzMenuClose(c2); const p = e?.local_position; if (!p) return; c2.stop_propagation(); m.pdrag = null; m.rdrag = m.viewKey == null ? null : { x: p.x, y: p.y, yaw: SCENE.yaw, tilt: SCENE.tilt, on: false }; }) // (the cluster's view is fixed: an empty-floor drag there does nothing) // (a planet press whose release was missed must not take this drag) // (a press on anything pressable stops before this)
+      .on_mouse_move((e, c2) => this.mzDragMove(e, c2)).on_mouse_up("left", (_e, c2) => this.mzDragEnd(c2)).on_hover((h, c2) => { if (!h) this.mzDragEnd(c2); });
     root.child(div().id("mz-empty").absolute().left(0).top(0).w(left.width).h(left.height).on_click((_e, c2) => { if (this.justDragged?.()) return; c2.stop_propagation(); if (this.open || this.termPick || this.selId) this.closePanel(c2); }));
     WARP.w = left.width; WARP.h = left.height;
     if (m.enterN != null) { const k = m.enterN > 0 ? systems[m.enterN - 1]?.key : null; m.enterN = null; const L = m.look?.get(k), P0 = k ? m.platesAt?.get(k) : null; this.mzWarpTo(k, ...(P0 ? P0.slice(0, 2) : [X + PW / 2, SY + SH / 2]), cx, L != null ? { src: `${A}/planet-${L}.png`, size: P0?.[2] ?? 160 } : null); }
@@ -554,10 +536,9 @@ export class MossesPart {
       .child(div().flex_none().text_size(38).font_weight(200).text_color(PALE).child(cur ? "02" : "01"))
       .child(v_flex().gap(3)
         .child(div().whitespace_nowrap().text_size(22).font_weight(300).text_color("#f2f7fd").child(cur ? String(cur.title) : "OVERVIEW"))
-        .child(cap(cur ? `PLANETARY SYSTEM  ·  ${cur.units.length} AGENTS  ·  ${cur.rings.length} TABS  ·  빈 곳 드래그: 시점 회전` : `STAR CLUSTER  ·  ${systems.length} WORKSPACES  ·  ${units.length} AGENTS  ·  행성 드래그: 위치 변경  ·  빈 곳 드래그: 화면 이동  ·  휠: 확대·축소`)))
+        .child(cap(cur ? `PLANETARY SYSTEM  ·  ${cur.units.length} AGENTS  ·  ${cur.rings.length} TABS  ·  빈 곳 드래그: 시점 회전` : `STAR CLUSTER  ·  ${systems.length} WORKSPACES  ·  ${units.length} AGENTS  ·  행성 드래그: 위치 변경`)))
       .when(!!cur, (el) => el.child(div().ml(10).child(button("mz-back", "‹  모든 작업 공간", "line", (c2) => this.mzWarpTo(null, ...(this.mz.mid ?? [x, y]), c2, this.mz.look?.has(cur.key) ? { src: `${A}/planet-${this.mz.look.get(cur.key)}.png`, size: 300 } : null)))))
       .when(!cur, (el) => el.child(div().ml(10).child(button("mz-auto", "자동 정렬", "line", (c2) => this.mzAutoArrange(c2))))) // the places the person set go; the spread is laid out again
-      .when(!cur && (SCENE.cam.z !== 1 || SCENE.cam.x !== 0 || SCENE.cam.y !== 0), (el) => el.child(div().ml(10).child(button("mz-cam-reset", `보기 초기화 · ${Math.round(SCENE.cam.z * 100)}%`, "line", (c2) => { Object.assign(SCENE.cam, { z: 1, x: 0, y: 0 }); c2.notify(); }))))
       .when(!!cur && (SCENE.yaw !== 0 || SCENE.tilt !== TILT), (el) => el.child(div().ml(cur ? 0 : 10).child(button("mz-view-reset", "시점 초기화", "line", (c2) => { SCENE.yaw = 0; SCENE.tilt = TILT; c2.notify(); })))));
   }
 
@@ -567,9 +548,8 @@ export class MossesPart {
     const el = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(), lh = big ? 66 : 50, m = this.mz, now = Date.now(), pd = m.pdrag?.on && !big ? m.pdrag : null, orbits = [], bodies = [];
     // 2026-11-27 the cluster in 3D: each system a star at its own place (no rows); a drag on the empty floor turns the whole cluster (mosses-model.js clusterRooms)
     if (!big && (SCENE.yaw !== 0 || SCENE.tilt !== TILT)) { SCENE.yaw = 0; SCENE.tilt = TILT; } // the cluster is always seen from the same side (a system's turned orbits do not come along)
-    const spin = !big && !!m.rdrag?.on; // the view being moved: the moons' view moves the planets every frame; the floor leaves the planets, names and plates out until it stops
     const nps = shown.map((s) => s.rings.reduce((t, r) => t + r.length, 0)), sizes = nps.map(clusterSize);
-    const Ps = big ? [] : this.mzPlaces(shown), base = big ? null : clusterRooms(Ps, 0, TILT, w, h, sizes), rooms = big ? [{ x: 0, y: 0, w, h, d: 0, f: 1 }] : camRooms(base, w, h, SCENE.cam);
+    const Ps = big ? [] : this.mzPlaces(shown), rooms = big ? [{ x: 0, y: 0, w, h, d: 0, f: 1 }] : clusterRooms(Ps, 0, TILT, w, h, sizes);
     m.cl = big ? null : { x, y, w, h, keys: shown.map((s) => s.key), Ps, sizes, off: new Map() };
     const look = planetsFor(systems.map((s) => s.key)); // every work space its own planet (taken over the whole cluster, so it keeps it inside)
     m.plates = new Map(); // id -> its name plate as drawn (kept for the fade-out when the agent goes)
@@ -583,11 +563,11 @@ export class MossesPart {
       const ask = s.units.filter((a) => a.status === "blocked").length, done = s.units.filter((a) => a.status === "done").length;
       if (this.mzMenuOpen?.key === s.key && !this.mzMenuOpen.board) menuAt = [s, cx0, cy0, R];
       orbits.push({ cx: cx0, cy: cy0, R, A1, A2, nr, colour: ask ? amber : PALE, i, np: nps[i], src: `${A}/planet-${look.get(s.key)}.png` }); // the orbit lines follow the tilt: drawn by the moons' view (MzOrbit), not here
-      if (!spin) el.child(image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
+      el.child(image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;
-      if (!spin) el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
+      el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
       if (big) el.child(div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })); // the entered planet: only the right-press menu (a left drag still turns the view)
-      if (!big && !spin) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
+      if (!big) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
         const go = (c2) => { if (this.justDragged?.()) return; this.mzWarpTo(s.key, x + cx0, y + cy0, c2, { src: `${A}/planet-${look.get(s.key)}.png`, size: IMG }); };
         el.child(div().id(`mz-enter-${i}`).absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().border(1).border_color("#00000000").hover((s2) => s2.border_color(EDGE))
           .when(!this.mzMenuOpen, (e2) => e2.tooltip(`${s.title} — 눌러서 진입 · 끌어서 위치 변경 · 오른쪽 클릭: 메뉴`)).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
@@ -605,7 +585,7 @@ export class MossesPart {
       list.forEach(({ a, k, j, of }, li) => {
         const st = stateOf(a), isAsk = a.status === "blocked", task = taskOf(a), on = a.id === sel, ly = y0 + li * plh, born = m.born?.get(a.id), work = st.key === "working", idle = st.key === "idle", colr = sc(st.key);
         m.plates.set(a.id, { lx: lx0, ly, lw, lh: plh, text: task || nameOf(a), colour: colr, view: m.viewKey ?? null });
-        if (!spin) el.child(v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(plh - 8).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? "#12304af2" : isAsk ? "#2a1c0cd0" : work ? "#0b2b2ec4" : "#00000000").border(1).border_color(on ? EDGE : isAsk ? amber + "cc" : work ? WORK + "55" : "#00000000").cursor_pointer()
+        el.child(v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(plh - 8).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? "#12304af2" : isAsk ? "#2a1c0cd0" : work ? "#0b2b2ec4" : "#00000000").border(1).border_color(on ? EDGE : isAsk ? amber + "cc" : work ? WORK + "55" : "#00000000").cursor_pointer()
           .opacity(born && now - born < 120 ? 0 : 1).transition("opacity", { duration: 600, easing: "ease-out" }) // a new agent's plate fades in
           .child(div().absolute().left(2).top((plh - 8 - 28 * zk) / 2).w(work ? 3 : 2).h(28 * zk).bg(colr + (idle ? "55" : "dd")).when(work, (e2) => e2.loop("opacity", { from: 0.35, to: 1, period: 1100 })))
           .tooltip(`${nameOf(a)} · ${String(a.island_title ?? a.space ?? "")} / T${a.tab || "-"}`)
@@ -618,7 +598,7 @@ export class MossesPart {
             .child(div().flex_none().text_size(10).font_family(MONO).text_color("#6d83a3").child(`T${a.tab || "-"}`))));
         bodies.push({ a, cx: cx0, cy: cy0, R, si, k, phase: (j / of) * Math.PI * 2 + k * 2.1 + (look.get(s.key) % 5), period: (big ? 150 : 130) + k * 45, z: big ? 20 : 14 * zk, lx: lx0, ly: ly + (plh - 8) / 2, sel: on, born });
       });
-      if (flat.length > list.length && !spin) el.child(div().absolute().left(lx0 + 4).top(y0 + list.length * plh + 4).child(cap(`+${flat.length - list.length} · 행성을 눌러 전체 보기`, EDGE)));
+      if (flat.length > list.length) el.child(div().absolute().left(lx0 + 4).top(y0 + list.length * plh + 4).child(cap(`+${flat.length - list.length} · 행성을 눌러 전체 보기`, EDGE)));
     });
     for (const [id, g] of m.gone ?? []) if (g.view === (m.viewKey ?? null) && !m.plates.has(id)) // a gone agent's plate: drawn once more where it was, fading out (same id: the fade starts from the last look)
       el.child(v_flex().id(`mz-l-${id}`).absolute().left(g.lx).top(g.ly).w(g.lw).h(g.lh - 8).pl(13).justify_center().opacity(now - g.at < 40 ? 1 : 0).transition("opacity", { duration: 600, easing: "ease-in" })
@@ -626,7 +606,7 @@ export class MossesPart {
     this.mzTop = menuAt ? this.mzCallout(x, y, ...menuAt, w, h) : null;
     root.child(el);
     m.look = look;
-    Object.assign(SCENE, { on: true, w, h, bodies, orbits, spin, cluster: big ? null : { base, w, h }, open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
+    Object.assign(SCENE, { on: true, w, h, bodies, orbits, open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
   }
 
   // The inbox's requests; review (hansol.mosses:fx): a made-up request with three choices, to look at the buttons (its address does not exist: a press sends nothing).
