@@ -86,7 +86,7 @@ def starlayer():
     save(out, "stars.png", optimize=True)
 
 
-# ---- planets: a lit sphere with a surface, an atmosphere and (one) a ring. The picture is E times the planet's diameter.
+# ---- planets: a lit sphere with a surface, an atmosphere and optional rings. The picture is E times the planet's diameter.
 E = 1.6
 
 
@@ -111,7 +111,8 @@ def planet(name, kind, cols, atmo, seed, ring=None, bands=9.0, veins=None):
     iv = np.clip((v * 511).astype(int), 0, 511)
     t1, t2 = tex[iv, iu], tex2[iv, iu]
     if kind == "gas":
-        val = 0.5 + 0.16 * np.sin((v + (t2 - 0.5) * 0.08) * bands * math.pi + (t1 - 0.5) * 2.0) + (t2 - 0.5) * 0.5 + (t1 - 0.5) * 0.25  # soft bands that drift (they were toy stripes)
+        latitude = v + (t2 - 0.5) * 0.08
+        val = 0.5 + 0.13 * np.sin(latitude * bands * math.pi + (t1 - 0.5) * 2.0) + 0.05 * np.sin(latitude * bands * math.pi * 2.3) + (t2 - 0.5) * 0.5 + (t1 - 0.5) * 0.25
     elif kind == "rock":
         val = np.clip((t1 - 0.36) * 2.4, 0, 1) * 0.75 + t2 * 0.25
     else:
@@ -121,6 +122,20 @@ def planet(name, kind, cols, atmo, seed, ring=None, bands=9.0, veins=None):
     fres = (1 - z) ** 3.0
     shade = (lam ** 1.3)[..., None]  # a dark night side, a sharp terminator
     col = surf * shade + A * (fres ** 2 * (0.05 + 1.2 * lam))[..., None]
+    if ring:
+        rc, angle, opening = ring
+        c, s = math.cos(angle), math.sin(angle)
+        rx, ry = c * x + s * y, -s * x + c * y
+        lx, ly, lz = c * L[0] + s * L[1], -s * L[0] + c * L[1], L[2]
+        normal_y = math.sqrt(1 - opening ** 2)
+        # Two broad bands with a gap wide enough to show in the cluster.
+        radii = [1.13, 1.15, 1.20, 1.34, 1.36, 1.42, 1.44, 1.51, 1.57, 1.59]
+        opacity = [0, 0.55, 0.91, 0.85, 0, 0, 0.69, 0.58, 0.29, 0]
+        # Sample the same radial profile for the ring and its shadow on the planet.
+        distance = -(normal_y * ry + opening * z) / (normal_y * ly + opening * lz)
+        shadow_r = np.sqrt((rx + distance * lx) ** 2 + (ry + distance * ly) ** 2 + (z + distance * lz) ** 2)
+        shadow = np.interp(shadow_r, radii, opacity, left=0, right=0)
+        col *= (1 - 0.58 * shadow * (distance > 0))[..., None]
     if veins:  # glowing cracks (lava, lit ice): their own light, brightest on the night side
         vein = np.clip(1 - np.abs(t2 - 0.5) / 0.03, 0, 1) ** 2 * inside
         col = col + np.array(hx(veins), np.float32) * (vein * (0.45 + 0.55 * (1 - lam)))[..., None]
@@ -130,13 +145,19 @@ def planet(name, kind, cols, atmo, seed, ring=None, bands=9.0, veins=None):
     col = np.where(inside[..., None], col, A)
     alpha = np.maximum(alpha, halo)
     if ring:
-        ra, rb, rc = ring
-        rr = np.sqrt(x * x + (y / 0.26) ** 2)
-        m = (rr > ra) & (rr < rb) & ~(inside & (y < 0))
-        tone = 0.75 + 0.25 * np.sin(rr * 60)
-        rcol = np.array(hx(rc), np.float32)[None, None, :] * tone[..., None]
-        col = np.where(m[..., None], rcol, col)
-        alpha = np.where(m, 0.8, alpha)
+        ring_z = -ry * normal_y / opening
+        rr = np.sqrt(rx * rx + (ry / opening) ** 2)
+        density = np.interp(rr, radii, opacity, left=0, right=0)
+        ring_alpha = np.where(inside & (ring_z < z), 0, density)
+        # Soft shadow where a ray from the ring towards the light grazes the sphere.
+        dot = rx * lx + ry * ly + ring_z * lz
+        shadow = np.clip((1.07 - np.sqrt(np.maximum(rr * rr - dot * dot, 0))) / 0.14, 0, 1) * (dot < 0)
+        tint = np.array(hx(rc), np.float32)
+        ring_light = (0.82 + 0.18 * np.cos((rr - 1.23) * 29)) * (1 - 0.66 * shadow)
+        rcol = tint * ring_light[..., None]
+        out_alpha = ring_alpha + alpha * (1 - ring_alpha)
+        col = (rcol * ring_alpha[..., None] + col * (alpha * (1 - ring_alpha))[..., None]) / np.maximum(out_alpha[..., None], 1e-6)
+        alpha = out_alpha
     out = np.dstack([col, alpha * 255])
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((S, S), Image.LANCZOS).save(os.path.join(OUT, name), optimize=True)
 
@@ -148,7 +169,7 @@ def planets():
     planet("planet-3.png", "gas", [(0, hx("#123a5a")), (0.4, hx("#2a86a8")), (0.7, hx("#7fd3d8")), (1, hx("#e2fbff"))], "#8ff0ff", 24, bands=7)
     planet("planet-4.png", "rock", [(0, hx("#2a2c36")), (0.5, hx("#6d7284")), (0.85, hx("#b4bac8")), (1, hx("#f0f2f6"))], "#c8d8ff", 25)
     planet("planet-5.png", "gas", [(0, hx("#2a1a5a")), (0.4, hx("#6a48c0")), (0.7, hx("#b49af0")), (1, hx("#efe6ff"))], "#c8b0ff", 26, bands=13)
-    planet("planet-6.png", "gas", [(0, hx("#0c2a4a")), (0.4, hx("#2f6f9a")), (0.7, hx("#8cc0d8")), (1, hx("#eaf6ff"))], "#bfe6ff", 27, ring=(1.25, 1.58, "#9fb8d0"), bands=8)
+    planet("planet-6.png", "gas", [(0, hx("#0c2a4a")), (0.4, hx("#2f6f9a")), (0.7, hx("#8cc0d8")), (1, hx("#eaf6ff"))], "#bfe6ff", 27, ring=("#b9daef", -0.32, 0.46), bands=8)
     planet("planet-7.png", "ocean", [(0, hx("#06343a")), (0.45, hx("#0f7f86")), (0.6, hx("#58c0a8")), (0.85, hx("#d8f0e0")), (1, hx("#ffffff"))], "#8fffe0", 28)
     new_planets()
 
@@ -156,7 +177,7 @@ def planets():
 def new_planets():  # 2026-11-27: four more looks (lava, ice, a ringed desert giant, an acid giant), so every work space can have its own
     planet("planet-8.png", "rock", [(0, hx("#0c0806")), (0.5, hx("#2a1a14")), (0.85, hx("#4a3026")), (1, hx("#6a4a3a"))], "#ff6a2a", 29, veins="#ff8a2a")
     planet("planet-9.png", "rock", [(0, hx("#7a9ab4")), (0.45, hx("#c4dcec")), (0.8, hx("#eef6fc")), (1, hx("#ffffff"))], "#dff4ff", 30, veins="#4ad8ff")
-    planet("planet-10.png", "gas", [(0, hx("#4a2e10")), (0.4, hx("#a8742e")), (0.7, hx("#e2bc6e")), (1, hx("#fbeac0"))], "#ffd08a", 31, ring=(1.2, 1.62, "#d8b98a"), bands=10)
+    planet("planet-10.png", "gas", [(0, hx("#4a2e10")), (0.4, hx("#a8742e")), (0.7, hx("#e2bc6e")), (1, hx("#fbeac0"))], "#ffd08a", 31, ring=("#f3cd8c", 0.27, 0.39), bands=10)
     planet("planet-11.png", "gas", [(0, hx("#1a3a10")), (0.4, hx("#5a9a2a")), (0.7, hx("#b8e05a")), (1, hx("#f2ffc8"))], "#c8ff7a", 32, bands=15)
 
 
@@ -296,4 +317,5 @@ planets()
 svgs()
 for k, c in {"working": "#35c6dc", "blocked": "#ff9d3a", "done": "#3fd47f", "idle": "#9fb0c8", "shell": "#b59cff", "white": "#ffffff", "blue": "#4f9dff"}.items():
     glow("glow-%s.png" % k, c)
+glow("glow-nebula.png", "#da91bb", size=96)
 print("ok", sorted(os.listdir(OUT)))

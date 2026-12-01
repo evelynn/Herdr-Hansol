@@ -141,12 +141,15 @@ export function moveOrder(keys, from, to) {
 /** The warp's star streaks at p (0..1) round (ox, oy), reach R: [[x0, y0], [x1, y1]] each. inward: they fall back to the centre (leaving a system). */
 export function warpLines(p, n, ox, oy, R, inward = false) {
   const q = clamp01(inward ? 1 - p : p), out = [];
+  const travel = Math.expm1(2.6 * q) / Math.expm1(2.6);
   for (let i = 0; i < n; i++) {
-    const f = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1), a = i * 2.39996 + f * 0.3; // golden angle: evenly spread
-    const head = 12 + f * R * 0.5 + R * 1.6 * q * q * (0.6 + 0.4 * f), tail = Math.max(6 + f * 20, head - (4 + R * 0.55 * q * q));
+    const f = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1);
+    const a = i * 2.39996 + f * 0.3 + q * (0.64 - 0.46 * f);
+    const head = 12 + f * R * 0.46 + R * 1.7 * travel * (0.55 + 0.45 * f);
+    const tail = Math.max(6 + f * 20, head - (4 + R * 0.52 * travel));
     if (tail > R * 1.5) continue;
-    const c = Math.cos(a), sn = Math.sin(a);
-    out.push([[ox + c * tail, oy + sn * tail], [ox + c * head, oy + sn * head]]);
+    const b = a - 0.22 * travel;
+    out.push([[ox + Math.cos(b) * tail, oy + Math.sin(b) * tail], [ox + Math.cos(a) * head, oy + Math.sin(a) * head]]);
   }
   return out;
 }

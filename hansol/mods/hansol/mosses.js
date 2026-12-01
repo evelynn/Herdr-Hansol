@@ -16,22 +16,23 @@ import { answerOnce, answerLocked, KEY_NOT_SENT, seenNext, approvalPlan } from "
 import { openTerminalWindow } from "./terminal-window.js";
 import { NEON, RULE, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag } from "./mz-ui.js";
 import { icon } from "./icons.js";
-import { starGroups, mailList, newsSince, planetsFor, clamp01, easeOut, orderSystems, moveOrder, warpLines, warpCurve, ringsAr, warpVeil, clusterHome, clusterRooms, clusterDrop, pushWork, pastWork, sameWork } from "./mosses-model.js";
+import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, warpVeil, clusterHome, clusterRooms, clusterDrop, pushWork, pastWork, sameWork } from "./mosses-model.js";
+import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 
 const A = "mods/hansol/mosses";
 const KO = "Malgun Gothic", MONO = "Consolas";
 const TICK_MS = 40, SLOW_MS = 5000, MOVE_MS = 1500, BOOT_MS = 2400, IN_MS = 500, LOCK_MS = 380, TILT = 0.42;
 // 2026-11-27 warp (a press on a planet), an agent's arrival / departure, the turning of the radar plane (a drag on the empty floor)
-const WARP_MS = 1100, WARP_SWITCH = 550, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
+const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
 // 2026-11-26 the colours of the concept picture (navy glass, a cyan accent, pale thin lines): the same set as P of common.js, so the windows match
 // Around a moon each mark has its own lane (px past the moon's edge), so they never cross (2026-11-27):
-// the state ring (ask pulse included), working or shell arcs (never both: one state), the selected ring, the sub-agents' dots.
+// the state ring (ask pulse included), working or shell arcs (never both: one state), the selected ring, the companion symbols.
 const MENU_W = 236, MENU_H = 38; // the planet menu's buttons
 const LANE = { ring: 4, act: 10, mark: 14, sub: 21 }, MARKS_MAX = 10; // (more than 10: the count stays on the name plate)
 // The band's labels in English (2026-11-27: no Korean on the top band; the Korean name stays in the tooltip)
 const BAND_EN = { blocked: "APPROVAL", working: "WORKING", done: "DONE", idle: "IDLE", shell: "SHELL" };
 const SHELL_C = "#c4a8ff";
-const sc = (key) => (key === "working" ? WORK : (STATE[key] ?? STATE.idle).color);
+const sc = (key) => key === "working" ? WORK : key === "shell" ? SHELL_C : (STATE[key] ?? STATE.idle).color;
 // A card's state bar: working = wider and breathing, idle = faint.
 const stateBar = (key) => div().flex_none().w(key === "working" ? 4 : 3).h(40).rounded(1).bg(sc(key) + (key === "idle" ? "66" : "")).when(key === "working", (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1100 }));
 const CARD_BG = { blocked: "#2a1c0ccc", working: "#0b2b2ee6" }, CARD_EDGE = { blocked: STATE.blocked.color + "aa", working: WORK + "66" };
@@ -102,6 +103,19 @@ function clusterGeom(ox, oy, np, k = 1) {
 const PLACE_KEY = "hansol.mzPlace"; // 2026-11-27 where the person put each work space in the cluster ({ key: [X, Y, Z] }, kept between starts)
 const SCENE = { on: false, w: 0, h: 0, bodies: [], hot: null, yaw: 0, tilt: TILT, ghosts: [], last: new Map(), fxUntil: 0 };
 const circle = (x, y, r, n = 18) => { const pts = []; for (let i = 0; i < n; i++) { const q = (i / n) * Math.PI * 2; pts.push([x + r * Math.cos(q), y + r * Math.sin(q)]); } return pts; };
+// Unit contours reused at each moon's position and size. The lit edge closes along a curved terminator.
+const MOON_FACE = [
+  ...Array.from({ length: 10 }, (_, i) => {
+    const angle = Math.PI * (0.75 + i / 9);
+    return [0.91 * Math.cos(angle), 0.91 * Math.sin(angle)];
+  }),
+  ...Array.from({ length: 5 }, (_, i) => {
+    const angle = Math.PI * (i + 1) / 6, u = 0.91 * Math.cos(angle), v = 0.43 * Math.sin(angle);
+    return [(u + v) * Math.SQRT1_2, (-u + v) * Math.SQRT1_2];
+  }),
+];
+const MOON_CRATERS = [circle(-0.29, -0.21, 0.22, 7), circle(0.16, -0.43, 0.13, 6)];
+const PROBE = [[0, -4.8], [2, -1.5], [5.4, 0], [2, 1.5], [0, 4.8], [-2, 1.5], [-5.4, 0], [-2, -1.5]];
 const alpha = (v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, "0");
 class MzOrbit extends View {
   // about 30 frames a second (the orbits are slow); 60 while something arrives, leaves or the plane is turned
@@ -121,7 +135,8 @@ class MzOrbit extends View {
         for (let j = 0; j <= 48; j++) { const q = (j / 48) * Math.PI; front.push([o.cx + a * Math.cos(q), o.cy + a * T * Math.sin(q)]); }
         add(o.colour + "8a", front); }));
       for (const [colour, b] of lines) put(b, colour); }
-    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), lead = PathBuilder.stroke(1), ends = PathBuilder.fill(), hot = null, mark = null, sub = null, shell = null, act = null, subRim = null, shRim = null, shDot = null, nBody = 0;
+    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), lead = PathBuilder.stroke(1), ends = PathBuilder.fill();
+    let hot = null, mark = null, sub = null, shell = null, act = null, companionRim = null, terminal = null, prompt = null, nBody = 0;
     const at = new Map(), burst = []; SCENE.last = new Map();
     const trail = [PathBuilder.stroke(1.6), PathBuilder.stroke(1.4), PathBuilder.stroke(1.2)], used = [0, 0, 0], rings = new Map(), hits = [];
     const fx = (SCENE.fx ?? 0) > ms, B = SCENE.bodies;
@@ -144,39 +159,66 @@ class MzOrbit extends View {
         ends = ends.add_polygon(circle(b.lx, b.ly, 1.6, 8), true); }
       at.set(b.a.id, [x, y]);
       if (under(x, y, s)) continue;
-      SCENE.last.set(b.a.id, { x, y, rr, colour: stateOf(b.a).color });
+      const state = stateOf(b.a), sk = state.key;
+      SCENE.last.set(b.a.id, { x, y, rr, colour: state.color });
       nBody++;
       { const nSub = fx && b === B[0] ? 3 : Number(b.a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(b.a.shells) || 0, m = Math.min(MARKS_MAX, nSub + nSh);
-        for (let i = 0; i < m; i++) { // as many markers as sub-agents and shells, evenly spaced round the moon (cyan dot = sub-agent, violet square = shell)
+        for (let i = 0; i < m; i++) { // One cyan probe per sub-agent and one violet console per shell.
           const q2 = now * 0.9 + (i / m) * Math.PI * 2, mx = x + (rr + LANE.sub) * Math.cos(q2), my = y + (rr + LANE.sub) * Math.sin(q2);
-          if (i < Math.min(nSub, m)) { subRim = (subRim ?? PathBuilder.fill()).add_polygon(circle(mx, my, 4.6, 12), true); sub = (sub ?? PathBuilder.fill()).add_polygon(circle(mx, my, 3.4, 12), true); }
-          else { shRim = (shRim ?? PathBuilder.fill()).add_polygon([[mx - 4.4, my - 4.4], [mx + 4.4, my - 4.4], [mx + 4.4, my + 4.4], [mx - 4.4, my + 4.4]], true); shDot = (shDot ?? PathBuilder.fill()).add_polygon([[mx - 3.2, my - 3.2], [mx + 3.2, my - 3.2], [mx + 3.2, my + 3.2], [mx - 3.2, my + 3.2]], true); } }
-        if (stateOf(b.a).key === "shell" || (fx && b === B[1])) for (let k = 0; k < 3; k++) { const pts = []; // a shell command waits: three arcs turning round the moon
-          for (let i = 0; i <= 6; i++) { const q2 = now * 1.3 + (k / 3) * Math.PI * 2 + i * 0.15; pts.push([x + (rr + LANE.act) * Math.cos(q2), y + (rr + LANE.act) * Math.sin(q2)]); }
-          shell = (shell ?? PathBuilder.stroke(1.6)).add_polygon(pts, false); } }
+          companionRim ??= PathBuilder.fill();
+          if (i < nSub) {
+            companionRim = companionRim.add_polygon(PROBE.map(([dx, dy]) => [mx + dx * 1.23, my + dy * 1.23]), true);
+            sub = (sub ?? PathBuilder.fill()).add_polygon(PROBE.map(([dx, dy]) => [mx + dx, my + dy]), true);
+          } else {
+            companionRim = companionRim.add_polygon([[mx - 6.6, my - 5.1], [mx + 6.6, my - 5.1], [mx + 6.6, my + 5.1], [mx - 6.6, my + 5.1]], true);
+            terminal = (terminal ?? PathBuilder.fill()).add_polygon([[mx - 5.5, my - 4], [mx + 5.5, my - 4], [mx + 5.5, my + 4], [mx - 5.5, my + 4]], true);
+            prompt = (prompt ?? PathBuilder.stroke(1.2)).add_polygon([[mx - 3, my - 1.6], [mx - 1, my], [mx - 3, my + 1.6]], false)
+              .add_polygon([[mx + 0.8, my + 1.6], [mx + 3.2, my + 1.6]], false);
+          }
+        }
+        if (sk === "shell" || (fx && b === B[1] && sk !== "working")) for (let k = 0; k < 2; k++) {
+          const pts = []; // Square ends distinguish the shell brackets from the work arcs.
+          for (let i = 0; i <= 8; i++) {
+            const angle = now * 0.9 + k * Math.PI + Math.max(0, Math.min(i - 1, 6)) * 0.16;
+            const r = rr + LANE.act - (i === 0 || i === 8 ? 3 : 0);
+            pts.push([x + r * Math.cos(angle), y + r * Math.sin(angle)]);
+          }
+          shell = (shell ?? PathBuilder.stroke(1.6)).add_polygon(pts, false);
+        }
+      }
       { const a = b.a, d = Math.max(30, rr * 2 + 18); // the moon itself is pressed like its name plate (a box on whole dots is fine for a target)
         hits.push(div().id(`mz-b-${a.id}`).absolute().left(x - d / 2).top(y - d / 2).w(d).h(d).rounded(d / 2).cursor_pointer().hover((h2) => h2.bg(EDGE + "24"))
           .tooltip(`${taskOf(a) || nameOf(a)} — 눌러서 열기`).on_hover((hv) => { if (hv) SCENE.hot = a.id; else if (SCENE.hot === a.id) SCENE.hot = null; })
           .on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); SCENE.open?.(a, c); })); }
-      dark = dark.add_polygon(circle(x, y, rr), true); lit = lit.add_polygon(circle(x - rr * 0.28, y - rr * 0.28, rr * 0.55, 14), true);
-      const ask = b.a.status === "blocked", sk = stateOf(b.a).key, work = sk === "working", key = sc(sk) + (b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0");
+      dark = dark.add_polygon(circle(x, y, rr), true);
+      lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+      for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+      const ask = b.a.status === "blocked", work = sk === "working", key = sc(sk) + (b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0");
       rings.set(key, (rings.get(key) ?? PathBuilder.stroke(work ? 1.8 : 1.4)).add_polygon(circle(x, y, rr + LANE.ring + (ask ? 1.4 * (1 + Math.sin(now * 4.5)) : work ? 0.8 * (1 + Math.sin(now * 1.6)) : 0), 24), true));
-      if (work) for (let k = 0; k < 2; k++) { const pts = []; // working: two bright arcs turning round the moon (idle has none)
-        for (let i = 0; i <= 10; i++) { const q2 = now * 2.6 + k * Math.PI + i * 0.17; pts.push([x + (rr + LANE.act) * Math.cos(q2), y + (rr + LANE.act) * Math.sin(q2)]); }
-        act = (act ?? PathBuilder.stroke(2.2)).add_polygon(pts, false); }
+      if (work) for (let k = 0; k < 2; k++) {
+        const outer = [], inner = [];
+        for (let i = 0; i <= 7; i++) {
+          const a = now * 2.6 + k * Math.PI + i * 0.22, r = rr + LANE.act, half = 0.3 + i * 0.18;
+          const c = Math.cos(a), s = Math.sin(a);
+          outer.push([x + (r + half) * c, y + (r + half) * s]);
+          inner.push([x + (r - half) * c, y + (r - half) * s]);
+        }
+        act = (act ?? PathBuilder.fill()).add_polygon(outer.concat(inner.reverse()), true);
+      }
       if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
     }
     trail.forEach((b, k) => { if (used[k]) put(b, PALE + ["8c", "4a", "20"][k]); });
     put(lead, PALE + "30"); put(ends, EDGE + "90");
     if (hot) put(hot, EDGE);
-    if (nBody) { put(dark, "#16243a"); put(lit, "#8ea6c2"); }
+    if (nBody) { put(dark, "#203550"); put(lit, "#b0c7df"); put(craters, "#647e9a"); }
     if (mark) put(mark, EDGE);
     for (const [colour, b] of rings) put(b, colour);
-    if (subRim) put(subRim, "#06121f"); if (shRim) put(shRim, "#06121f"); // (a dark rim keeps the markers readable on a planet)
+    if (shell) put(shell, SHELL_C);
+    if (act) put(act, "#80f8ff");
+    if (companionRim) put(companionRim, "#06121f");
     if (sub) put(sub, "#7ff0ff");
-    if (shDot) put(shDot, "#c4a8ff");
-    if (shell) put(shell, "#b59cff");
-    if (act) put(act, WORK);
+    if (terminal) put(terminal, SHELL_C);
+    if (prompt) put(prompt, "#23163f");
     const dots = (x, y, r, n, size, spin) => { let d = PathBuilder.fill(); for (let i = 0; i < n; i++) { const q = spin + (i / n) * Math.PI * 2; d = d.add_polygon(circle(x + r * Math.cos(q), y + r * 0.8 * Math.sin(q), size, 6), true); } return d; };
     for (const [x, y, rr, p, colour] of burst) { const e = easeOut(p), o = 1 - p; // an agent arrives: two rings open out, sparks fall in onto the moon
       put(PathBuilder.stroke(1.8).add_polygon(circle(x, y, rr + 4 + 38 * e, 32), true), colour + alpha(o));
@@ -198,37 +240,29 @@ class MzOrbit extends View {
   }
 }
 
-// ---- The warp between the views (2026-11-27): star streaks fly out of the pressed planet (or fall back in, leaving a system), a flash, then the new view.
-// Its own view, redrawn only while it runs (the floor is not); the view itself changes at WARP_SWITCH, under the flash.
-const WARP = { at: 0, x: 0, y: 0, inward: false, w: 0, h: 0, slow: 1 };
+// ---- The warp between the views: fly past the galaxy's core into one of its spiral arms.
+// Only this view animates during the warp. The floor switches under the dark veil at WARP_SWITCH.
+const WARP = { at: 0, x: 0, y: 0, inward: false, w: 0, h: 0, slow: 1, size: 160, variant: 0 };
+const STAR_LIGHT = [["#8ebeff", 0.56], ["#e3bce8", 0.52], ["#ffe6be", 0.68], ["#e5f2ff", 0.85]];
 class MzWarp extends View {
-  init(_p, cx) { cx.timer.every(16, (c) => { if (Date.now() - WARP.at < WARP_MS * WARP.slow + 40 && herdrWindow()?.visible !== false) c.notify(); }); }
+  init(_p, cx) { cx.timer.every(ORBIT_MS, (c) => { if (Date.now() - WARP.at < WARP_MS * WARP.slow + 50 && herdrWindow()?.visible !== false) c.notify(); }); }
   render() {
-    const t = (Date.now() - WARP.at) / WARP.slow, W = WARP.w, H = WARP.h, el = div().absolute().left(0).top(0).w(W).h(H);
+    const t = (Date.now() - WARP.at) / WARP.slow, W = WARP.w, H = WARP.h;
+    const el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden();
     if (t < 0 || t >= WARP_MS || !W) return el;
-    const p = t / WARP_MS, k = warpCurve(p), veil = warpVeil(p), inn = WARP.inward, half = p < 0.5;
-    const go = easeOut(clamp01(p / 0.5)), ox = WARP.x + (W / 2 - WARP.x) * go, oy = WARP.y + (H / 2 - WARP.y) * go, D = Math.hypot(W, H), R = D * 0.6;
-    const put = (b, colour) => el.child(paint(b, colour).absolute().left(0).top(0).w(W).h(H));
-    // the planet: entering, the camera dives into it (it grows past the screen); leaving, it falls away from the camera into the middle
-    const pl = WARP.look;
-    if (pl?.src) { const q = inn ? (half ? 0 : clamp01((p - 0.5) / 0.5)) : clamp01(p / 0.5), sz = inn ? pl.size * 3.2 * (1 - easeOut(q)) + 8 : pl.size * (1 + 11 * q * q * q);
-      const px = inn ? W / 2 : WARP.x + (W / 2 - WARP.x) * easeOut(q), py = inn ? H / 2 : WARP.y + (H / 2 - WARP.y) * easeOut(q), o = inn ? (half ? 0 : 1 - q * q) : 1 - clamp01((p - 0.32) / 0.18);
-      if (o > 0.01 && (inn ? !half : half)) el.child(image(pl.src).absolute().left(px - sz / 2).top(py - sz / 2).w(sz).h(sz).opacity(o)); }
-    el.child(div().absolute().left(0).top(0).w(W).h(H).bg("#01030c").opacity(veil));
-    // the star streaks in three depths: far ones thin and slow, near ones thick, bright at the head, tinted cyan and violet
-    for (const [n, f, w0, colour, o] of [[90, 0.75, 0.9, "#9fb8ff", 0.55], [70, 1, 1.4, "#dff2ff", 0.9], [26, 1.25, 2.6, EDGE, 1]]) {
-      let tail = PathBuilder.stroke(w0), head = PathBuilder.stroke(w0 * 1.5);
-      for (const [[x0, y0], [x1, y1]] of warpLines(Math.min(1.2, p * f), n, ox, oy, R * f, inn)) {
-        const far = Math.hypot(x1 - ox, y1 - oy) >= Math.hypot(x0 - ox, y0 - oy), [hx, hy] = far ? [x1, y1] : [x0, y0], [bx, by] = far ? [x0, y0] : [x1, y1];
-        tail = tail.add_polygon([[bx, by], [hx, hy]], false); head = head.add_polygon([[bx + (hx - bx) * 0.7, by + (hy - by) * 0.7], [hx, hy]], false); }
-      put(tail, colour + alpha(k.streak * o * 0.45)); put(head, colour + alpha(k.streak * o)); }
-    // the core: a soft glow where the streaks come from; after the switch a ring of light opens out (no white flash over the screen)
-    const g = 60 + 260 * k.streak;
-    el.child(image(`${A}/glow-white.png`).absolute().left(ox - g / 2).top(oy - g / 2).w(g).h(g).opacity(0.5 * k.streak));
-    if (!half) { const q = clamp01((p - 0.5) / 0.5), r = 20 + D * 0.55 * easeOut(q), o = (1 - q) ** 1.5;
-      put(PathBuilder.stroke(2.4).add_polygon(circle(W / 2, H / 2, r, 72), true), EDGE + alpha(o * 0.8));
-      put(PathBuilder.stroke(1).add_polygon(circle(W / 2, H / 2, r * 0.82, 64), true), "#dff2ff" + alpha(o * 0.5));
-      el.child(image(`${A}/glow-blue.png`).absolute().left(W / 2 - r).top(H / 2 - r).w(r * 2).h(r * 2).opacity(o * 0.35)); }
+    const p = t / WARP_MS, frame = galaxyFrame(p, W, H, WARP, WARP.inward);
+    el.child(div().absolute().left(0).top(0).w(W).h(H).bg("#01030c").opacity(warpVeil(p)));
+    for (const { x, y, size, tint, opacity } of frame.lights) {
+      el.child(image(`${A}/glow-${tint}.png`).absolute().left(x - size / 2).top(y - size / 2).w(size).h(size).opacity(opacity));
+    }
+    const layer = (shapes, [colour, strength], opacity) => {
+      if (!shapes.length) return;
+      let path = PathBuilder.fill();
+      for (const shape of shapes) path = path.add_polygon(shape, true);
+      el.child(paint(path, colour + alpha(opacity * strength)).absolute().left(0).top(0).w(W).h(H));
+    };
+    frame.disk.forEach((shapes, i) => layer(shapes, GALAXY_SURFACES[i], frame.diskOpacity));
+    frame.points.forEach((shapes, i) => layer(shapes, STAR_LIGHT[i], frame.opacity));
     return el;
   }
 }
@@ -341,8 +375,13 @@ export class MossesPart {
   }
   mzEnter(key) { setShared("hansol.mzView", { key: key ?? null, at: Date.now() }); }
   // The warp from (x, y) on the floor (a pressed planet; leaving: the middle), the view changing under its flash. One at a time.
-  mzWarpStart(key, x, y, look = null) { if (Date.now() - WARP.at < WARP_MS * WARP.slow) return false; Object.assign(WARP, { at: Date.now(), x, y, inward: key == null, look, slow: WARP.nextSlow || 1, nextSlow: 0 }); return true; } // look: { src, size } the planet dived into / left
-  mzWarpTo(key, x, y, cx, look = null) { if (this.mzWarpStart(key, x, y, look)) cx.timer.after(WARP_SWITCH * WARP.slow, () => this.mzEnter(key)); }
+  mzWarpStart(key, x, y, size = 160) {
+    if (Date.now() - WARP.at < WARP_MS * WARP.slow) return false;
+    const variant = planetFor(key ?? this.mz.viewKey);
+    Object.assign(WARP, { at: Date.now(), x, y, inward: key == null, size, variant, slow: WARP.nextSlow || 1, nextSlow: 0 });
+    return true;
+  }
+  mzWarpTo(key, x, y, cx, size) { if (this.mzWarpStart(key, x, y, size)) cx.timer.after(WARP_SWITCH * WARP.slow, () => this.mzEnter(key)); }
 
   // Each shown system's star: where the person put it (PLACE_KEY), else its home in the spread (clusterHome).
   mzPlaces(shown) {
@@ -406,7 +445,10 @@ export class MossesPart {
       .child(div().flex_none().whitespace_nowrap().text_size(15).font_weight(700).text_color("#f2f7fd").child("MOSSES"))
       .when(!x.tight, (el) => el.child(cap("Spatial Workspace")))
       .child(h_flex().flex_none().ml(8).gap(2).items_center()
-        .child(crumb("mz-crumb-cluster", "CLUSTER", !cur, cur ? () => this.mzEnter(null) : null))
+        .child(crumb("mz-crumb-cluster", "CLUSTER", !cur, cur ? () => {
+          if (shared("hansol.view") === "board") this.mzEnter(null);
+          else setShared("hansol.mosses", { cmd: "enter:0", at: Date.now() });
+        } : null))
         .child(div().text_size(11).text_color(P.line).child("/"))
         .child(crumb("mz-crumb-system", cur ? `SYSTEM · ${cur.title}` : "SYSTEM", !!cur, null)))
       .child(div().w(1).h(20).bg("#8fb4d82e").flex_none())
@@ -506,11 +548,16 @@ export class MossesPart {
       .on_mouse_move((e, c2) => this.mzDragMove(e, c2)).on_mouse_up("left", (_e, c2) => this.mzDragEnd(c2)).on_hover((h, c2) => { if (!h) this.mzDragEnd(c2); });
     root.child(div().id("mz-empty").absolute().left(0).top(0).w(left.width).h(left.height).on_click((_e, c2) => { if (this.justDragged?.()) return; c2.stop_propagation(); if (this.open || this.termPick || this.selId) this.closePanel(c2); }));
     WARP.w = left.width; WARP.h = left.height;
-    if (m.enterN != null) { const k = m.enterN > 0 ? systems[m.enterN - 1]?.key : null; m.enterN = null; const L = m.look?.get(k), P0 = k ? m.platesAt?.get(k) : null; this.mzWarpTo(k, ...(P0 ? P0.slice(0, 2) : [X + PW / 2, SY + SH / 2]), cx, L != null ? { src: `${A}/planet-${L}.png`, size: P0?.[2] ?? 160 } : null); }
+    if (m.enterN != null) {
+      const k = m.enterN > 0 ? systems[m.enterN - 1]?.key : null;
+      m.enterN = null;
+      const [px, py, size] = m.platesAt?.get(k ?? m.viewKey) ?? [X + PW / 2, SY + SH / 2, 160];
+      this.mzWarpTo(k, px, py, cx, size);
+    }
     const cur = systems.find((s) => s.key === shared("hansol.mzView")?.key) ?? null; // the entered system (null: the cluster)
     if (!cur && shared("hansol.mzView")?.key != null && m.booted) cx.timer.after(0, () => this.mzEnter(null)); // the entered system is gone: the view is the cluster for good
     if ((cur?.key ?? null) !== m.viewKey) { const first = m.viewKey === undefined; m.viewAt = first ? 0 : now; m.viewKey = cur?.key ?? null; this.mzBusy(1200); if (m.booted) this.mzLog(cur ? `행성계 진입 · ${cur.title}` : "성단 화면 복귀");
-      if (!first && now - WARP.at > WARP_MS * WARP.slow) Object.assign(WARP, { at: now - WARP_SWITCH, x: X + PW / 2, y: SY + SH / 2, inward: !cur, look: null, slow: 1 }); } // changed elsewhere (the band's CLUSTER): the warp's second half
+      if (!first && now - WARP.at > WARP_MS * WARP.slow) Object.assign(WARP, { at: now - WARP_SWITCH, x: X + PW / 2, y: SY + SH / 2, inward: !cur, size: 160, variant: planetFor(cur?.key), slow: 1 }); } // changed outside the radar: play the second half
     const vp = easeOut((now - (m.viewAt ?? 0)) / 700); // the view's change: 0 -> 1
     if (cur) { const S = Math.round(left.height * (0.86 + 0.08 * vp)); // inside a system: its planet close by, low on the left
       shell.child(image(`${A}/limb.png`).absolute().left(x0 - Math.round(S * 0.08)).top(left.height - Math.round(S * 0.86)).w(S).h(S).opacity(0.6 * vp)); }
@@ -537,7 +584,10 @@ export class MossesPart {
       .child(v_flex().gap(3)
         .child(div().whitespace_nowrap().text_size(22).font_weight(300).text_color("#f2f7fd").child(cur ? String(cur.title) : "OVERVIEW"))
         .child(cap(cur ? `PLANETARY SYSTEM  ·  ${cur.units.length} AGENTS  ·  ${cur.rings.length} TABS  ·  빈 곳 드래그: 시점 회전` : `STAR CLUSTER  ·  ${systems.length} WORKSPACES  ·  ${units.length} AGENTS  ·  행성 드래그: 위치 변경`)))
-      .when(!!cur, (el) => el.child(div().ml(10).child(button("mz-back", "‹  모든 작업 공간", "line", (c2) => this.mzWarpTo(null, ...(this.mz.mid ?? [x, y]), c2, this.mz.look?.has(cur.key) ? { src: `${A}/planet-${this.mz.look.get(cur.key)}.png`, size: 300 } : null)))))
+      .when(!!cur, (el) => el.child(div().ml(10).child(button("mz-back", "‹  모든 작업 공간", "line", (c2) => {
+        const [px, py, size] = this.mz.platesAt?.get(cur.key) ?? [...(this.mz.mid ?? [x, y]), 160];
+        this.mzWarpTo(null, px, py, c2, size);
+      }))))
       .when(!cur, (el) => el.child(div().ml(10).child(button("mz-auto", "자동 정렬", "line", (c2) => this.mzAutoArrange(c2))))) // the places the person set go; the spread is laid out again
       .when(!!cur && (SCENE.yaw !== 0 || SCENE.tilt !== TILT), (el) => el.child(div().ml(cur ? 0 : 10).child(button("mz-view-reset", "시점 초기화", "line", (c2) => { SCENE.yaw = 0; SCENE.tilt = TILT; c2.notify(); })))));
   }
@@ -568,7 +618,7 @@ export class MossesPart {
       el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
       if (big) el.child(div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })); // the entered planet: only the right-press menu (a left drag still turns the view)
       if (!big) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
-        const go = (c2) => { if (this.justDragged?.()) return; this.mzWarpTo(s.key, x + cx0, y + cy0, c2, { src: `${A}/planet-${look.get(s.key)}.png`, size: IMG }); };
+        const go = (c2) => { if (this.justDragged?.()) return; this.mzWarpTo(s.key, x + cx0, y + cy0, c2, IMG); };
         el.child(div().id(`mz-enter-${i}`).absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().border(1).border_color("#00000000").hover((s2) => s2.border_color(EDGE))
           .when(!this.mzMenuOpen, (e2) => e2.tooltip(`${s.title} — 눌러서 진입 · 끌어서 위치 변경 · 오른쪽 클릭: 메뉴`)).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
           .on_mouse_down("left", (e, c2) => { c2.stop_propagation(); const p = e?.local_position; if (!p) return; // in the root's coordinates (the moves are read on the root)
