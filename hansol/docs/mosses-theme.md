@@ -237,3 +237,4 @@ MOSSES 레이아웃의 BOARD는 MOSSES 전용 화면(`mzBoardView`). 길드의 B
 - 상태 고리의 크기 변화는 밝기 변화(`loop`)로 바꿈(작업 중, 승인 대기).
 - 중단된 그리기는 100 ms 뒤 다시 그림. 바닥 화면은 150 ms 뒤 다시 그림(`mzStartTimer`). 바닥의 `term` 단계는 `mz-data`·`mz-scene`·`mz-inbox`·`mz-tail`로 나눠 `render-slow.jsonl`에 남음.
 - AGENT STATUS 판은 별도 화면(`MzStatus`). `hansol.mzBoard`가 바뀔 때만 그림(바닥 중단 4건이 모두 이 구간 `mz-inbox`였음).
+- 행성 뒤를 지나는 위성은 본체(약 30%)와 상태 고리(약 55%)만 반투명으로 그리고 누르는 영역은 유지(`MzMoons`·`MzOrbit`의 `back`). 분화구·회전 호·서브·셸 표식은 그리지 않음.

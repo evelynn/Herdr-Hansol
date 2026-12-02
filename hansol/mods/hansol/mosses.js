@@ -152,18 +152,20 @@ class MzMoons extends View {
     if (!SCENE.on || !SCENE.bodies.length) return el;
     SCENE.nMoons = (SCENE.nMoons ?? 0) + 1; orbitReach();
     const put = (b, colour, e = div()) => el.child(e.absolute().left(0).top(0).w(W).h(H).child(paint(b, colour).absolute().left(0).top(0).w(W).h(H)));
-    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), mark = null, n = 0, fast = 0; const rings = new Map();
+    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), far = null, mark = null, n = 0, fast = 0; const rings = new Map();
     for (const b of SCENE.bodies) {
       const { s, x, y, rr } = moonAt(b, ms / 1000, ms); fast = Math.max(fast, (b.ar * 2 * Math.PI) / b.period);
-      if (hidden(b, x, y, s)) continue;
-      n++; dark = dark.add_polygon(circle(x, y, rr), true); lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
-      for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
-      const sk = stateOf(b.a).key, ask = b.a.status === "blocked", work = sk === "working", colour = sc(sk) + (b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0"), key = `${colour}|${ask}|${work}`;
+      const back = hidden(b, x, y, s); // behind the planet: the disc and its state ring seen through it (2026-12-03)
+      if (back) far = (far ?? PathBuilder.fill()).add_polygon(circle(x, y, rr), true);
+      else { n++; dark = dark.add_polygon(circle(x, y, rr), true); lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+        for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true); }
+      const sk = stateOf(b.a).key, ask = b.a.status === "blocked", work = sk === "working", colour = sc(sk) + (back ? "8c" : b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0"), key = `${colour}|${ask}|${work}`;
       const r = rings.get(key) ?? { colour, ask, work, b: PathBuilder.stroke(work ? 1.8 : 1.4) }; r.b = r.b.add_polygon(circle(x, y, rr + LANE.ring, 24), true); rings.set(key, r);
       if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
     }
     SCENE.step = Math.max(40, Math.min(120, 800 / Math.max(1, fast)));
     if (n) { put(dark, "#203550"); put(lit, "#b0c7df"); put(craters, "#647e9a"); }
+    if (far) put(far, "#b0c7df4d");
     if (mark) put(mark, EDGE);
     for (const r of rings.values()) put(r.b, r.colour, r.ask ? div().loop("opacity", { from: 0.35, to: 1, period: 1400 }) : r.work ? div().loop("opacity", { from: 0.6, to: 1, period: 3900 }) : div()); // asking / working: the ring's light breathes (the App's own animation)
     return el;
@@ -203,15 +205,14 @@ class MzOrbit extends View {
         for (const pts of runs) if (pts.length > 1) { if (isHot) hot = (hot ?? PathBuilder.stroke(1.4)).add_polygon(pts, false); else lead = lead.add_polygon(pts, false); }
       }
       at.set(b.a.id, [x, y]);
-      if (hidden(b, x, y, s)) continue;
-      const state = stateOf(b.a), sk = state.key;
-      SCENE.last.set(b.a.id, { x, y, rr, colour: state.color });
+      const back = hidden(b, x, y, s), state = stateOf(b.a), sk = state.key; // behind the planet: no arcs, no marks, but still pressed
+      if (!back) SCENE.last.set(b.a.id, { x, y, rr, colour: state.color });
       const a = b.a, D = 96, C = D / 2, e = moonAt(b, end, ms), work = sk === "working";
       const moon = glide(div().id(`mz-m-${a.id}`).absolute().left(e.x - C).top(e.y - C).w(D).h(D));
-      { const d = ((rr + LANE.act) * 64) / 24, arc = (name, colour, turn) => moon.child(svg(`${A}/${name}.svg`).absolute().left(C - d / 2).top(C - d / 2).w(d).h(d).text_color(colour).spin(turn)); // (the arcs' radius is 24 of the 64 box)
+      if (!back) { const d = ((rr + LANE.act) * 64) / 24, arc = (name, colour, turn) => moon.child(svg(`${A}/${name}.svg`).absolute().left(C - d / 2).top(C - d / 2).w(d).h(d).text_color(colour).spin(turn)); // (the arcs' radius is 24 of the 64 box)
         if (work) arc("arc-work", "#80f8ff", 2417);
         if (sk === "shell" || (fx && b === B[1] && !work)) arc("arc-shell", SHELL_C, 6981); }
-      { const nSub = fx && b === B[0] ? 3 : Number(a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(a.shells) || 0, m = Math.min(MARKS_MAX, nSub + nSh);
+      if (!back) { const nSub = fx && b === B[0] ? 3 : Number(a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(a.shells) || 0, m = Math.min(MARKS_MAX, nSub + nSh);
         for (let i = 0; i < m; i++) { // One cyan probe per sub-agent and one violet console per shell.
           const q2 = end * 0.9 + (i / m) * Math.PI * 2, probe = i < nSub, box = (w, h) => [[8 - w, 8 - h], [8 + w, 8 - h], [8 + w, 8 + h], [8 - w, 8 + h]];
           const k = glide(div().id(`mz-k-${a.id}-${i}`).absolute().left(C + (rr + LANE.sub) * Math.cos(q2) - 8).top(C + (rr + LANE.sub) * Math.sin(q2) - 8).w(16).h(16));
