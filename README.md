@@ -2,9 +2,40 @@
 
 Herdr-Hansol is a pixel-art layout for [Herdr App](https://herdr.dev) that shows the status of your coding agents at a glance. The default scene is **MOSSES**, a space console where each workspace is a planetary system, and you can switch to an **adventurers' guild hall** scene. The interface is in Korean, with the Hansol logo and a dark theme.
 
+![MOSSES overview](hansol/preview-mosses.png)
+
+## Screenshots
+
+The screenshots show made-up demo agents.
+
+| MOSSES: one workspace | MOSSES: board |
+| --- | --- |
+| ![MOSSES planetary system](hansol/preview-mosses-system.png) | ![MOSSES board](hansol/preview-mosses-board.png) |
+
+Adventurers' guild hall, with 8 demo agents in 3 workspaces (North, West, East). In the app, name tags and status marks are shown as well.
+
 ![Adventurers' guild hall sample](hansol/preview-guild-day.png)
 
-This sample shows 8 demo agents in 3 workspaces (North, West, East). In the app, name tags and status marks are shown as well.
+## Pros and cons
+
+Pros:
+
+- One screen shows every workspace (planet) and agent (moon). The ring color gives each agent's state, and a moon stays visible while it passes behind its planet.
+- **INBOX** lists approval requests with the choices the terminal offers, so you can answer without opening the terminal.
+- **AGENT STATUS** keeps what each agent is doing and has done.
+- Git, pull requests, CI and dev tools open from a planet's menu.
+- Planets can be dragged into place, and a workspace opens in its own close-up view.
+- **BOARD** shows the same agents as cards, one column per workspace.
+
+Cons:
+
+- The app stops a view that takes too long to draw. When the CPU is busy, "This view could not be re-rendered" can appear for a moment. On one PC, stops fell from at least 513 to 56.5 an hour (89%) after the redesign. They did not reach zero.
+- The screen froze once with a `Null "null"` error after switching layouts. The cause is not known. Saving `main.js` in the installed mod folder again reloaded the mod and brought the screen back.
+- The interface is in Korean only.
+- It was made and measured on Windows. The fonts Malgun Gothic and Consolas are expected, and other systems were not tested.
+- The theme file has to be copied by hand (see Installation).
+- Planet positions, workspace order and app settings stay on each PC. They are not part of this repository.
+- By default the mod closes a workspace after its last agent leaves (when no terminal is left in it), names new ones and moves a team into one workspace. Set `office.auto_rooms` to `false` in `config.json` to turn this off.
 
 ## Features
 
