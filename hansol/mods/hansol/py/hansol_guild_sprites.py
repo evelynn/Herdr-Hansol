@@ -20,8 +20,7 @@ from PIL import Image, ImageFilter
 import hansol_sprites as sp
 
 HERE = Path(__file__).resolve().parent
-THEMES = {'guild-dark': ('guild-dark', 'guild', 'guild_sheets'),       # a theme: (its sheets folder under sheets/, its
-          'guild-meadow': ('meadow', 'meadow', 'meadow_sheets')}       # app-home output folder, its config.json key)
+THEMES = {'guild-dark': ('guild-dark', 'guild', 'guild_sheets')}       # a theme: (its sheets folder under sheets/, its app-home output folder, its config.json key)
 THEME = 'guild-dark'   # the theme worked from now: guild-dark at import, as it has always been
 SHEET_DIR = HERE / 'sheets' / THEMES[THEME][0]
 SPEC_FILE = SHEET_DIR / 'sheets.json'
@@ -46,7 +45,7 @@ def spec():
 
 
 def sheet_dir():
-    """config.json office.guild_sheets / meadow_sheets (the theme's key, a folder) overrides the bundled folder."""
+    """config.json office.guild_sheets (the theme's key, a folder) overrides the bundled folder."""
     given = sp.office_settings().get(THEMES[THEME][2])
     return Path(given).expanduser() if isinstance(given, str) and given else SHEET_DIR
 
@@ -67,7 +66,7 @@ def source(entry, folder=None):
 
 
 def brighten(img):
-    """A dark sheet turned bright pastel (the meadow's recolor): the value lifted (V' = 0.45 + 0.55 * V ** 0.7, so
+    """A dark sheet turned bright pastel (a spec's recolor): the value lifted (V' = 0.45 + 0.55 * V ** 0.7, so
     nothing stays really dark), the saturation softened (S' = S * 0.8), the hue kept; pure white stays pure white.
     RGBA: the alpha is untouched."""
     a = np.array(img.convert('RGBA'))

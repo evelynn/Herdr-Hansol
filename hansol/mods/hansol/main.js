@@ -13,7 +13,7 @@ import { withDefaults, problemText } from "./config-defaults.js";
 import { RAD, STATES, STATE, SHELL_STATE, answeredView, LONG_IDLE_MS, ROOM, REFRESH_MS, P, dot, chip, badge, ago, platform, platformIcon, blockedText, applyRoomTitles, applyColors, fmtMem, hasMem, CHIP_X, chipLeft, activityLabel, activityText } from "./common.js";
 import { ICON_DIR, icon } from "./icons.js";
 import { UI, LOGO_W, LOGO_H, LOGO_HEAD, CARET, showCaret, chipPeople, chipAction, chipListHeight, CHIP_LIST, clipName, NAME_EM_FULL } from "./ui-rules.js";
-import { OfficePart, GUILD, MEADOW, MOSSES } from "./office.js";
+import { OfficePart, GUILD, MOSSES } from "./office.js";
 import { MossesPart } from "./mosses.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -29,7 +29,7 @@ import { GitPart } from "./git-tree.js";
 import { GitWorkPart } from "./git-work.js";
 import { RankPart } from "./rank.js";
 
-const SETTINGS_MENU = { w: 300, h: 288, row: 46 }; // 2026-11-19 the "설정" menu (heading 25 + 5 rows + a line + padding; 2026-11-26 + 모세스)
+const SETTINGS_MENU = { w: 300, h: 192, row: 46 }; // 2026-11-19 the "설정" menu (heading 25 + 3 rows + a line + padding; 2026-12-03 two layouts)
 const FADE_MS = 0; // no fade: a fade from 0 shows the empty beige ground for ~100 ms (reviews 5); the switch is immediate
 
 class AgentHud extends View {
@@ -376,7 +376,7 @@ class AgentHud extends View {
       props: { role: "state-list", state: st.key, people: xs.map((a) => ({ id: a.id, status: a.status, name: a.name || a.address || "", room: a.space || ROOM[a.source]?.title || "", since: a.since })) } });
   }
 
-  // 2026-11-19 the header's "설정": a small menu under the button (layout: office / guild hall, and the App's own settings). Pressed again = closes.
+  // 2026-11-19 the header's "설정": a small menu under the button (layout: MOSSES / guild hall, and the App's own settings). Pressed again = closes.
   openSettingsMenu() {
     if (shared("hansol.pops")?.settings) { this.popClose("settings"); return; }
     const win = shared("hansol.win"), b = this.setBox, w = SETTINGS_MENU.w;
@@ -396,10 +396,8 @@ class AgentHud extends View {
     return v_flex().id("settings-menu").size_full().p(8).gap(2).bg(P.paper)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .child(div().flex_none().h(25).px(10).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child("레이아웃"))
-      .child(row("layout-guild", "모험가 길드 회관 (기본)", null, cur === GUILD, () => this.setLayout(GUILD)))
-      .child(row("layout-meadow", "꽃마을 광장", null, cur === MEADOW, () => this.setLayout(MEADOW)))
-      .child(row("layout-office", "오피스", null, cur === "office", () => this.setLayout("office")))
-      .child(row("layout-mosses", "모세스", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
+      .child(row("layout-mosses", "모세스 (기본)", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
+      .child(row("layout-guild", "모험가 길드 회관", null, cur === GUILD, () => this.setLayout(GUILD)))
       .child(div().flex_none().h(1).my(4).bg(P.line))
       .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")));
   }

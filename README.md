@@ -1,6 +1,6 @@
 # Herdr-Hansol
 
-Herdr-Hansol is a pixel-art layout for [Herdr App](https://herdr.dev) that shows the status of your coding agents at a glance. The default scene is **MOSSES**, a space console where each workspace is a planetary system, and you can switch to an **adventurers' guild hall** or an **office** scene. The interface is in Korean, with the Hansol logo and a dark theme.
+Herdr-Hansol is a pixel-art layout for [Herdr App](https://herdr.dev) that shows the status of your coding agents at a glance. The default scene is **MOSSES**, a space console where each workspace is a planetary system, and you can switch to an **adventurers' guild hall** scene. The interface is in Korean, with the Hansol logo and a dark theme.
 
 ![Adventurers' guild hall sample](hansol/preview-guild-day.png)
 
@@ -8,7 +8,7 @@ This sample shows 8 demo agents in 3 workspaces (North, West, East). In the app,
 
 ## Features
 
-- Shows running agents, such as Claude Code and Codex, by workspace in MOSSES (default), the guild hall or the office.
+- Shows running agents, such as Claude Code and Codex, by workspace in MOSSES (default) or the guild hall.
 - Switch the layout from the **설정** (Settings) menu in the header.
 - Shows the working, awaiting approval, reported and idle counts in the header.
 - Selecting an agent opens its terminal in a popup, with its workspace and status.
@@ -26,7 +26,9 @@ Ask an agent in Herdr App:
 Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/evelynn/Herdr-Hansol/tree/main/hansol
 ```
 
-After installing, select the layout:
+Also copy `hansol/themes/mosses.json` to `~/.config/herdr-app/themes/`. The layout uses this theme.
+
+After installing, select the layout. It opens in MOSSES:
 
 ```powershell
 python -m pip install numpy pillow

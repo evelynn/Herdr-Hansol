@@ -67,15 +67,14 @@ export function planKey(list, l86 = true) {
 // a part that finds a fresh flight of somebody else waits (the next draw asks again). A flight older than PLAN_FLIGHT_MS is a part that died.
 export const PLAN_FLIGHT_MS = 35000;
 export const planFlightBlocks = (fl, me, demo, now = Date.now(), guild = false) => !!fl && fl.owner !== me && !!fl.demo === !!demo && (fl.guild || "") === (guild || "") && now - Number(fl.at ?? 0) < PLAN_FLIGHT_MS;
-// 2026-11-19 the guild hall layout: shared "hansol.layout" = "office" | "guild-dark" (kept in hansol-office/layout.json). It has its own planner
+// Two layouts (2026-12-03, the office and the flower village were removed): shared "hansol.layout" = "mosses" (the default) | "guild-dark" (kept in hansol-office/layout.json). It has its own planner
 // (py/hansol-guild.py), its own remembered floor and its own flight; the office's plan key is unchanged.
 export const GUILD = "guild-dark";
-export const MEADOW = "guild-meadow"; // 2026-11-24 the flower village square: its own planner py/hansol-meadow.py (py/sheets/meadow/DESIGN.md)
-export const isGuild = (v) => v === GUILD || v === MEADOW;
+export const isGuild = (v) => v === GUILD;
 export const MOSSES = "mosses"; // 2026-11-26 the MOSSES console: no planner, drawn by mosses.js (hansol/docs/mosses-theme.md); it replaced the "terminal" look
-const layoutOf = (v) => (isGuild(v) || v === MOSSES ? v : v === "terminal" ? MOSSES : "office"); // a layout name as kept: the old "terminal" is the MOSSES console now, anything else the office
-export const sceneFileName = (demo, guild) => `last-scene${guild ? (guild === MEADOW ? "-meadow" : "-guild") : ""}${demo ? "-demo" : ""}.json`;
-export const guildScript = (officeScript, theme) => String(officeScript ?? "").replace(/hansol-office\.py$/, theme === MEADOW ? "hansol-meadow.py" : "hansol-guild.py");
+const layoutOf = (v) => (isGuild(v) ? v : MOSSES); // a layout name as kept: anything else (nothing kept, a removed layout) is the MOSSES console
+export const sceneFileName = (demo, guild) => `last-scene${guild ? "-guild" : ""}${demo ? "-demo" : ""}.json`;
+export const guildScript = (officeScript) => String(officeScript ?? "").replace(/hansol-office\.py$/, "hansol-guild.py"); // (a config.json made before 2026-12-03 names the removed office planner)
 // The parts of this mod that are alive (shared "hansol.parts" = { id: { at, born } }): more than one office part means a hot reload left an old one running.
 export const PART_ALIVE_MS = 60000;
 export const livePartsOf = (reg, now = Date.now()) => Object.entries(reg ?? {}).filter(([, v]) => v && now - Number(v.at ?? 0) < PART_ALIVE_MS).map(([id, v]) => ({ id, born: Number(v.born ?? 0) })).sort((a, b) => a.born - b.born);
@@ -150,7 +149,7 @@ export class OfficePart {
     cx.spawn(async (cx) => {
       let scene = null, error = null, raw = null, notReady = null;
       try {
-        const script = guild ? guildScript(this.officeScript(c), guild) : this.officeScript(c), cfg0 = this.officeSettings(c), cfg = empties.length ? { ...(cfg0 ?? {}), empty_rooms: empties } : cfg0;
+        const script = guildScript(this.officeScript(c)), cfg0 = this.officeSettings(c), cfg = empties.length ? { ...(cfg0 ?? {}), empty_rooms: empties } : cfg0;
         const base = [script, "--agents", agentsJson, "--box", view, ...(demo ? ["--demo"] : [])];
         let r = await exec(c.python, cfg ? [...base, "--config", JSON.stringify(cfg)] : base);
         if (cfg && r.code && /unrecognized arguments/.test(r.stderr || "")) r = await exec(c.python, base); // older office.py
@@ -311,9 +310,9 @@ ${new Date().toISOString()} ${where}${where === "board" ? ` [last step: ${this._
   // config.json: "office" is the script path (older) or the settings object (task2-2d), with the path then under another key.
   officeScript(c) { return typeof c?.office === "string" ? c.office : (c?.office_script ?? c?.office_py ?? null); }
   officeSettings(c) { return c?.office && typeof c.office === "object" ? c.office : (c?.office_settings ?? null); }
-  layoutName() { return layoutOf(shared("hansol.layout")); } // 2026-11-26 "office", "guild-dark", "guild-meadow" or "mosses"
+  layoutName() { return layoutOf(shared("hansol.layout")); } // "guild-dark" or "mosses"
   isMosses() { return layoutOf(shared("hansol.layout")) === MOSSES; }
-  guild() { const v = shared("hansol.layout"); return isGuild(v) ? v : ""; } // "" = the office; "guild-dark" or "guild-meadow" (both drawn by the guild planner)
+  guild() { const v = shared("hansol.layout"); return isGuild(v) ? v : ""; } // "" = MOSSES
   // The settings menu and the notice below: the choice is shared at once and kept for the next start.
   setLayout(v) {
     const layout = layoutOf(v);
@@ -322,14 +321,14 @@ ${new Date().toISOString()} ${where}${where === "board" ? ` [last step: ${this._
   }
   // The guild hall chosen while its pictures (py/sheets/guild-dark/, made by the user from README.md) are not all there: say how many, and offer the way back.
   guildNotReady(nr) {
-    const missing = (nr.missing ?? []).slice(0, 5), meadow = this.guild() === MEADOW;
+    const missing = (nr.missing ?? []).slice(0, 5);
     return v_flex().absolute().left(0).top(0).size_full().items_center().justify_center().gap(10).text_color(P.ink)
-      .child(div().text_size(18).font_weight(800).child(meadow ? "꽃마을 광장" : "모험가 길드 회관 (다크)"))
+      .child(div().text_size(18).font_weight(800).child("모험가 길드 회관 (다크)"))
       .child(div().text_size(13).text_color(P.muted).child(`그림 준비 안 됨: 시트 ${nr.ready ?? 0}/${nr.total ?? "?"}개`))
-      .child(div().text_size(12).text_color(P.muted).child(`시트 폴더: py/sheets/${meadow ? "meadow" : "guild-dark"}/  ·  만드는 법: 같은 폴더의 README.md`))
+      .child(div().text_size(12).text_color(P.muted).child("시트 폴더: py/sheets/guild-dark/  ·  만드는 법: 같은 폴더의 README.md"))
       .when(missing.length > 0, (el) => el.child(div().text_size(12).text_color(P.muted).child(`없는 시트: ${missing.join(", ")}${(nr.missing?.length ?? 0) > missing.length ? " …" : ""}`)))
       .child(div().id("guild-back").mt(6).px(14).h(32).flex().items_center().rounded(8).border(1).border_color(P.line).text_size(13).cursor_pointer()
-        .hover((s) => s.bg(P.hover)).on_click(() => this.setLayout("office")).child("회사 레이아웃으로 돌아가기"));
+        .hover((s) => s.bg(P.hover)).on_click(() => this.setLayout(MOSSES)).child("모세스로 돌아가기"));
   }
   // 2026-11-26 (issue 7) the choice is kept by the floor itself: the settings menu is a popup closed right after the press, so its own write of
   // layout.json was cut off (the choice showed but a reload went back). Here, any shared choice not yet written is written (compare-and-swap, as setLayout).
@@ -1216,7 +1215,7 @@ ${new Date().toISOString()} ${where}${where === "board" ? ` [last step: ${this._
     const termOn = this.syncTerm(sel, list, left, cx); // an App agent: its real terminal in a window; the side panel stays shut
     this.autoFit(); // ★110 (office-fix7, gap 7): the window's width (termBox) is only known here; the fit above ran with 0 on the draw that opened it and nothing drew again, so the floor stayed 805px wide in a 745px gap. Fit again now (it does nothing when the margin did not change).
     if (this.open && !termOn) this.syncPanel(sel, list, cx);
-    const shell = div().id("office-root").relative().size_full().overflow_hidden().bg(this.scene?.backdrop ?? "#101827") // 2026-11-24 a layout may bring its own colour round the floor (the meadow: a neutral dark grey)
+    const shell = div().id("office-root").relative().size_full().overflow_hidden().bg(this.scene?.backdrop ?? "#101827") // 2026-11-24 a layout may bring its own colour round the floor 
       .on_size_change((size, cx) => { this.left = size; cx.notify(); })
       .on_mouse_down("left", (e) => { if (!this.overColumn(e.local_position, e.position)) this.dragStart(e.position.x, e.position.y); }) // (★74-2 a press over the right column / terminal never starts a drag) ★30-6 drag the floor (only on the empty floor: a pressable thing stops the press; and only after a small move)
       .on_mouse_move((e, cx) => { if (this.resize) { this.resizeMove(e.position.x, cx); return; } if (this.dragFrom && this.overColumn(e.local_position, e.position)) { this.dragFrom = null; return; } this.dragMove(e.position.x, e.position.y, cx); }) // (★74-2 the pointer went over the terminal: the drag ends, the floor never follows it)

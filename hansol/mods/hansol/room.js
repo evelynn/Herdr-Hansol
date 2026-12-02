@@ -39,7 +39,7 @@ export class RoomPart {
     else if (name === "space-menu") { if (arg) setShared("hansol.panel", { open: true, spaceMenu: arg, at: Date.now() }); } // 5th X5: a heading's ⋯ menu; panel.js (office-fix-left5) reads `spaceMenu`
     else if (name === "settings") this.openSettingsMenu(); // 2026-11-19 the header's 설정 menu (main.js)
     else if (name === "mosses") setShared("hansol.mosses", { cmd: arg || "cluster", at: Date.now() }); // 2026-11-26 the MOSSES screens for the review pictures: boot | peek[:off] | lock:<n> | open:<n> | enter:<n> | fx | stat (mosses.js)
-    else if (name === "layout") { if (arg) this.setLayout(arg); } // layout:office / layout:guild-dark, as the menu's rows
+    else if (name === "layout") { if (arg) this.setLayout(arg); } // layout:mosses / layout:guild-dark, as the menu's rows
     else if (name === "git") { if (arg) await this.gitCommand(arg); }
     else if (name === "gitfor") { const t = String(arg ?? ""), m = list.filter((a) => String(a.island_title ?? a.space ?? "") === t); this.gitOpenFor(m, t, { spawn: (f) => f() }); } // the MOSSES GIT buttons' call, for a system by its title
     else if (name === "gitdo") { if (arg) setShared("hansol.gitDo", { cmd: arg, at: Date.now() }); } // 2026-11-27 in the open Git window, as its buttons: pane:<x> | stage-all | toggle:<path> | diff:<path> | commit:<msg> | push | push-yes | switch:<name> (git-work.js) // 2026-11-21 git:<space>[@<hash>[@<path>]] the Git windows (git-tree.js)

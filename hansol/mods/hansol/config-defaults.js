@@ -10,7 +10,7 @@ export const isWindowsHome = (home) => /^[A-Za-z]:[\\/]/.test(String(home ?? "")
 export const pythonCandidates = (home) => (isWindowsHome(home) ? ["pythonw", "python", "py"] : ["python3", "python"]);
 export const defaultScripts = (appHomeDir) => {
   const py = `${trimEnd(appHomeDir)}/${MOD_DIR}/py`;
-  return { collector: `${py}/hansol-collector.py`, office_script: `${py}/hansol-office.py` };
+  return { collector: `${py}/hansol-collector.py`, office_script: `${py}/hansol-guild.py` };
 };
 const hasOfficeScript = (c) => typeof c?.office === "string" || !!c?.office_script || !!c?.office_py;
 export const needsDefaults = (c) => !c || !c.python || !c.collector || !c.state || !c.state_dir || !hasOfficeScript(c);

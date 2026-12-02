@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The guild hall (dark) layout's floor plan: the office's own planner (hansol-office.py) is not touched.
+"""The guild hall (dark) layout's floor plan.
 
-Called by office.js like the office planner when shared "hansol.layout" is "guild-dark":
-    hansol-guild.py --agents JSON --box WxH [--demo] [--config JSON] [--theme guild-dark|guild-meadow]
+Called by office.js when shared "hansol.layout" is "guild-dark":
+    hansol-guild.py --agents JSON --box WxH [--demo] [--config JSON] [--theme guild-dark]
     hansol-guild.py --check          -> {"ready": n, "total": m, "sheets": [...]} (the menu's "그림 n/m")
     hansol-guild.py --preview PNG    -> the plan as one picture (people seated), for a look without the App
 
@@ -45,11 +45,11 @@ REL = 'hansol-office/guild'
 
 def use_theme(theme):
     """The theme's own folders (gs.use sets the sheets ones): every output path made from OUT takes the theme's
-    value again - a guild-meadow run writes hansol-office/meadow/. Import time is guild-dark, as it has always been."""
+    value again. Import time is guild-dark, as it has always been."""
     gs.use(theme)
     global OUT, REL, PEOPLE_CACHE, AMBIENT, LIGHT_K
     s = gs.spec()
-    AMBIENT = tuple(s.get('ambient', AMBIENT))           # the meadow: plain daylight, not the hall's dim between the fires
+    AMBIENT = tuple(s.get('ambient', AMBIENT))           # the dim between the fires
     LIGHT_K = float(s.get('light_scale', LIGHT_K))
     out = gs.THEMES[theme][1]
     OUT = APP_HOME / 'hansol-office' / out
@@ -256,7 +256,7 @@ def even(n):
 WARM = (1.0, 0.62, 0.30)
 COOL = (0.45, 0.58, 1.0)
 AMBIENT = (0.70, 0.68, 0.76)     # the hall between the fires: dim, but every thing stays readable
-LIGHT_K = 1.0                    # the lights' strength (a theme's sheets.json light_scale: the meadow's day square, softer pools)
+LIGHT_K = 1.0                    # the lights' strength (a theme's sheets.json light_scale)
 GROUP_GAP = 3                    # extra tiles between two workspaces' bands of tables: the zone's standard row, then two rows of plain stone
 BANNER_K = 1.3                   # the standards' scale in the hall: big enough to carry the workspace's name on the cloth
 PERIODS = ('morning', 'day', 'evening', 'night')
@@ -1078,7 +1078,7 @@ def main():
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--preview', default=None)
     ap.add_argument('--grid', action='store_true')
-    ap.add_argument('--theme', default='guild-dark', choices=('guild-dark', 'guild-meadow'))   # the background: the dark hall / the bright flower meadow town
+    ap.add_argument('--theme', default='guild-dark', choices=('guild-dark',))   # the background: the dark hall
     args = ap.parse_args()
     use_theme(args.theme)
     state = gs.check()
