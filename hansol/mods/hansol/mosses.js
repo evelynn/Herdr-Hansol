@@ -24,6 +24,10 @@ const KO = "Malgun Gothic", MONO = "Consolas";
 const TICK_MS = 40, SLOW_MS = 5000, MOVE_MS = 1500, BOOT_MS = 2400, IN_MS = 500, LOCK_MS = 380, TILT = 0.42;
 // 2026-11-27 warp (a press on a planet), an agent's arrival / departure, the turning of the radar plane (a drag on the empty floor)
 const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
+// MzOrbit (what surrounds the moons) is drawn every GLIDE_MS: its boxes are placed GLIDE_MS ahead and the App moves them there (transition), the turning
+// arcs are svgs the App spins. Only the moons themselves are drawn often (MzMoons): boxes sit on whole dots, so a moon in a moved box steps dot by dot.
+// All of it was one view drawn 30 times a second; a draw over the App's limit showed "interrupted" (2026-12-03).
+const GLIDE_MS = 250, GLIDE = { duration: GLIDE_MS, easing: "linear" };
 // 2026-11-26 the colours of the concept picture (navy glass, a cyan accent, pale thin lines): the same set as P of common.js, so the windows match
 // Around a moon each mark has its own lane (px past the moon's edge), so they never cross (2026-11-27):
 // the state ring (ask pulse included), working or shell arcs (never both: one state), the selected ring, the companion symbols.
@@ -128,35 +132,69 @@ function orbitLines(o, ar, T) {
     return b; }), o.colour + "3c"],
   [shape(`orbit-near|${key}`, () => { let b = PathBuilder.stroke(1); for (const a of ar) b = b.add_polygon(Array.from({ length: 49 }, (_, j) => pt(a, (j / 48) * Math.PI)), false); return b; }), o.colour + "8a"]];
 }
+// Where the moons are at time t (s): b.cx / cy / R / ar are set from the orbits (the plane's tilt), then { x, y, s, rr, under, born }.
+const orbitReach = () => { const OR = SCENE.orbits ?? [], ARS = OR.map((o) => ringsAr(o.A1, o.A2, o.R, o.nr, SCENE.tilt)); for (const b of SCENE.bodies) { const o = OR[b.si]; if (o) { b.cx = o.cx; b.cy = o.cy; b.R = o.R; } b.ar = ARS[b.si]?.[b.k] ?? b.R * 2; } return ARS; };
+const hidden = (b, x, y, s) => s < 0 && Math.hypot(x - b.cx, y - b.cy) < b.R - 1; // behind the planet's disc
+const moonAt = (b, t, ms) => { const q = b.phase + SCENE.yaw + (t / b.period) * Math.PI * 2, s = Math.sin(q), x = b.cx + b.ar * Math.cos(q), y = b.cy + b.ar * SCENE.tilt * s;
+  const born = b.born ? clamp01((ms - b.born) / FX_MS) : 1, grow = born < 1 ? easeOut(born / 0.6) * (1 + 0.3 * Math.sin(Math.PI * clamp01(born / 0.8))) : 1; // arriving: grows from a point, overshoots a little
+  return { q, s, x, y, born, rr: (b.z / 2) * (1 + 0.16 * s) * grow }; };
+// Redraws on its own clock (wait(t) ms apart), never while hidden; a draw the App stopped is tried again after 100 ms.
+const beat = (view, cx, wait) => { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false || t - last < (view.drawing ? 100 : wait(t))) return; last = t; c.notify(); }); };
+// (hansol.mosses:stat: ms = the time drawn; cut = draws the App stopped over its render limit, shown as "interrupted": they never reach their end)
+const timed = (view, draw) => { const t0 = Date.now(); if (view.drawing) SCENE.cut = (SCENE.cut ?? 0) + 1; view.drawing = true; const el = draw(); view.drawing = false; SCENE.ms = (SCENE.ms ?? 0) + Date.now() - t0; return el; };
+
+// The moons: disc, lit face, craters, state ring, the marked one's dashed ring. Paths (between whole dots), drawn as often as the fastest moves about 0.8 px.
+class MzMoons extends View {
+  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.step ?? 100); }
+  render() { return timed(this, () => this.draw()); }
+  draw() {
+    const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden(), ms = Date.now();
+    if (!SCENE.on || !SCENE.bodies.length) return el;
+    SCENE.nMoons = (SCENE.nMoons ?? 0) + 1; orbitReach();
+    const put = (b, colour, e = div()) => el.child(e.absolute().left(0).top(0).w(W).h(H).child(paint(b, colour).absolute().left(0).top(0).w(W).h(H)));
+    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), mark = null, n = 0, fast = 0; const rings = new Map();
+    for (const b of SCENE.bodies) {
+      const { s, x, y, rr } = moonAt(b, ms / 1000, ms); fast = Math.max(fast, (b.ar * 2 * Math.PI) / b.period);
+      if (hidden(b, x, y, s)) continue;
+      n++; dark = dark.add_polygon(circle(x, y, rr), true); lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+      for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+      const sk = stateOf(b.a).key, ask = b.a.status === "blocked", work = sk === "working", colour = sc(sk) + (b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0"), key = `${colour}|${ask}|${work}`;
+      const r = rings.get(key) ?? { colour, ask, work, b: PathBuilder.stroke(work ? 1.8 : 1.4) }; r.b = r.b.add_polygon(circle(x, y, rr + LANE.ring, 24), true); rings.set(key, r);
+      if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
+    }
+    SCENE.step = Math.max(40, Math.min(120, 800 / Math.max(1, fast)));
+    if (n) { put(dark, "#203550"); put(lit, "#b0c7df"); put(craters, "#647e9a"); }
+    if (mark) put(mark, EDGE);
+    for (const r of rings.values()) put(r.b, r.colour, r.ask ? div().loop("opacity", { from: 0.35, to: 1, period: 1400 }) : r.work ? div().loop("opacity", { from: 0.6, to: 1, period: 3900 }) : div()); // asking / working: the ring's light breathes (the App's own animation)
+    return el;
+  }
+}
+
 class MzOrbit extends View {
-  // about 30 frames a second (the orbits are slow); 60 while something arrives, leaves or the plane is turned
-  init(_p, cx) { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false || t - last < (SCENE.fxUntil > t ? 15 : ORBIT_MS)) return; last = t; c.notify(); }); }
-  render() { const t0 = Date.now(); if (SCENE.drawing) SCENE.cut = (SCENE.cut ?? 0) + 1; SCENE.drawing = true; const el = this.draw(); SCENE.drawing = false; SCENE.ms = (SCENE.ms ?? 0) + Date.now() - t0; return el; }
-  // (hansol.mosses:stat: ms = the time drawn; cut = frames the App stopped over its render limit, shown as "interrupted": they never reach their end)
+  // every GLIDE_MS; at once when the floor or the pointed moon changed; 60 a second while something arrives, leaves or the plane is turned
+  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.bodies !== SCENE.drawn || SCENE.hot !== SCENE.drawnHot ? ORBIT_MS : GLIDE_MS); }
+  render() { return timed(this, () => this.draw()); }
   draw() {
     const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden();
     const ms = Date.now(); SCENE.ghosts = SCENE.ghosts.filter((g) => ms - g.at < FX_MS);
     if (!SCENE.on || (!SCENE.bodies.length && !SCENE.ghosts.length && !SCENE.orbits?.length)) return el;
-    SCENE.n = (SCENE.n ?? 0) + 1;
+    SCENE.n = (SCENE.n ?? 0) + 1; SCENE.drawn = SCENE.bodies; SCENE.drawnHot = SCENE.hot;
     const now = ms / 1000, T = SCENE.tilt, put = (b, colour) => el.child(paint(b, colour).absolute().left(0).top(0).w(W).h(H));
     const OR = SCENE.orbits ?? [];
-    const ARS = OR.map((o) => ringsAr(o.A1, o.A2, o.R, o.nr, T));
+    const ARS = orbitReach();
     if (SCENE.liveLines) OR.forEach((o, i) => { for (const [path, colour] of orbitLines(o, ARS[i], T)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(W).h(H)); }); // (the plane is turned: the floor does not follow)
-    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), lead = PathBuilder.stroke(1);
-    let hot = null, mark = null, sub = null, shell = null, act = null, companionRim = null, terminal = null, prompt = null, nBody = 0;
-    const at = new Map(), burst = []; SCENE.last = new Map();
-    const trail = [PathBuilder.stroke(1.6), PathBuilder.stroke(1.4), PathBuilder.stroke(1.2)], used = [0, 0, 0], rings = new Map(), hits = [];
+    const live = SCENE.fxUntil > ms, mid = live ? now : now + GLIDE_MS / 2000, end = live ? now : now + GLIDE_MS / 1000; // gliding: the moons are placed for the glide's end, their lines for its middle
+    const glide = (e) => live ? e : e.transition("left", GLIDE).transition("top", GLIDE);
+    const still = (e, size, key, make, colour) => e.child(globalThis.window.paint_path(shape(key, make), colour).absolute().left(0).top(0).w(size).h(size));
+    let hot = null, lead = PathBuilder.stroke(1);
+    const at = new Map(), burst = [], moons = []; SCENE.last = new Map();
+    const trail = [PathBuilder.stroke(1.6), PathBuilder.stroke(1.4), PathBuilder.stroke(1.2)], used = [0, 0, 0];
     const fx = (SCENE.fx ?? 0) > ms, B = SCENE.bodies;
     for (const b of SCENE.bodies) {
-      { const o = OR[b.si]; if (o) { b.cx = o.cx; b.cy = o.cy; b.R = o.R; } }
-      b.ar = ARS[b.si]?.[b.k] ?? b.R * 2;
-      const q = b.phase + SCENE.yaw + (now / b.period) * Math.PI * 2, s = Math.sin(q), x = b.cx + b.ar * Math.cos(q), y = b.cy + b.ar * T * s;
-      const born = b.born ? clamp01((ms - b.born) / FX_MS) : 1, grow = born < 1 ? easeOut(born / 0.6) * (1 + 0.3 * Math.sin(Math.PI * clamp01(born / 0.8))) : 1; // arriving: grows from a point, overshoots a little
-      const rr = (b.z / 2) * (1 + 0.16 * s) * grow;
+      const { q, s, x, y, born, rr } = moonAt(b, mid, ms);
       if (born < 1) { SCENE.fxUntil = Math.max(SCENE.fxUntil, ms + 50); burst.push([x, y, rr, born, EDGE]); }
-      const under = (px, py, sn) => sn < 0 && Math.hypot(px - b.cx, py - b.cy) < b.R - 1; // behind the planet's disc
       if (born >= 0.5) for (let k = 0; k < 3; k++) { const pts = []; // the trail: three pieces along the orbit behind the moon, each fainter
-        for (let i = 0; i <= 5; i++) { const a = q - (k * 5 + i) * 0.045, sn = Math.sin(a), px = b.cx + b.ar * Math.cos(a), py = b.cy + b.ar * T * sn; if (!under(px, py, sn)) pts.push([px, py]); }
+        for (let i = 0; i <= 5; i++) { const a = q - (k * 5 + i) * 0.045, sn = Math.sin(a), px = b.cx + b.ar * Math.cos(a), py = b.cy + b.ar * T * sn; if (!hidden(b, px, py, sn)) pts.push([px, py]); }
         if (pts.length > 1) { trail[k] = trail[k].add_polygon(pts, false); used[k]++; } }
       { const ex = b.lx - 28, runs = [[[b.lx, b.ly], [ex, b.ly]]]; let run = runs[0];
         for (let i = 1; i <= 14; i++) { const px = ex + ((x - ex) * i) / 14, py = b.ly + ((y - b.ly) * i) / 14;
@@ -165,68 +203,39 @@ class MzOrbit extends View {
         for (const pts of runs) if (pts.length > 1) { if (isHot) hot = (hot ?? PathBuilder.stroke(1.4)).add_polygon(pts, false); else lead = lead.add_polygon(pts, false); }
       }
       at.set(b.a.id, [x, y]);
-      if (under(x, y, s)) continue;
+      if (hidden(b, x, y, s)) continue;
       const state = stateOf(b.a), sk = state.key;
       SCENE.last.set(b.a.id, { x, y, rr, colour: state.color });
-      nBody++;
-      { const nSub = fx && b === B[0] ? 3 : Number(b.a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(b.a.shells) || 0, m = Math.min(MARKS_MAX, nSub + nSh);
+      const a = b.a, D = 96, C = D / 2, e = moonAt(b, end, ms), work = sk === "working";
+      const moon = glide(div().id(`mz-m-${a.id}`).absolute().left(e.x - C).top(e.y - C).w(D).h(D));
+      { const d = ((rr + LANE.act) * 64) / 24, arc = (name, colour, turn) => moon.child(svg(`${A}/${name}.svg`).absolute().left(C - d / 2).top(C - d / 2).w(d).h(d).text_color(colour).spin(turn)); // (the arcs' radius is 24 of the 64 box)
+        if (work) arc("arc-work", "#80f8ff", 2417);
+        if (sk === "shell" || (fx && b === B[1] && !work)) arc("arc-shell", SHELL_C, 6981); }
+      { const nSub = fx && b === B[0] ? 3 : Number(a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(a.shells) || 0, m = Math.min(MARKS_MAX, nSub + nSh);
         for (let i = 0; i < m; i++) { // One cyan probe per sub-agent and one violet console per shell.
-          const q2 = now * 0.9 + (i / m) * Math.PI * 2, mx = x + (rr + LANE.sub) * Math.cos(q2), my = y + (rr + LANE.sub) * Math.sin(q2);
-          companionRim ??= PathBuilder.fill();
-          if (i < nSub) {
-            companionRim = companionRim.add_polygon(PROBE.map(([dx, dy]) => [mx + dx * 1.23, my + dy * 1.23]), true);
-            sub = (sub ?? PathBuilder.fill()).add_polygon(PROBE.map(([dx, dy]) => [mx + dx, my + dy]), true);
+          const q2 = end * 0.9 + (i / m) * Math.PI * 2, probe = i < nSub, box = (w, h) => [[8 - w, 8 - h], [8 + w, 8 - h], [8 + w, 8 + h], [8 - w, 8 + h]];
+          const k = glide(div().id(`mz-k-${a.id}-${i}`).absolute().left(C + (rr + LANE.sub) * Math.cos(q2) - 8).top(C + (rr + LANE.sub) * Math.sin(q2) - 8).w(16).h(16));
+          if (probe) {
+            still(k, 16, "probe-rim", () => PathBuilder.fill().add_polygon(PROBE.map(([dx, dy]) => [8 + dx * 1.23, 8 + dy * 1.23]), true), "#06121f");
+            still(k, 16, "probe", () => PathBuilder.fill().add_polygon(PROBE.map(([dx, dy]) => [8 + dx, 8 + dy]), true), "#7ff0ff");
           } else {
-            companionRim = companionRim.add_polygon([[mx - 6.6, my - 5.1], [mx + 6.6, my - 5.1], [mx + 6.6, my + 5.1], [mx - 6.6, my + 5.1]], true);
-            terminal = (terminal ?? PathBuilder.fill()).add_polygon([[mx - 5.5, my - 4], [mx + 5.5, my - 4], [mx + 5.5, my + 4], [mx - 5.5, my + 4]], true);
-            prompt = (prompt ?? PathBuilder.stroke(1.2)).add_polygon([[mx - 3, my - 1.6], [mx - 1, my], [mx - 3, my + 1.6]], false)
-              .add_polygon([[mx + 0.8, my + 1.6], [mx + 3.2, my + 1.6]], false);
+            still(k, 16, "console-rim", () => PathBuilder.fill().add_polygon(box(6.6, 5.1), true), "#06121f");
+            still(k, 16, "console", () => PathBuilder.fill().add_polygon(box(5.5, 4), true), SHELL_C);
+            still(k, 16, "console-prompt", () => PathBuilder.stroke(1.2).add_polygon([[5, 6.4], [7, 8], [5, 9.6]], false).add_polygon([[8.8, 9.6], [11.2, 9.6]], false), "#23163f");
           }
-        }
-        if (sk === "shell" || (fx && b === B[1] && sk !== "working")) for (let k = 0; k < 2; k++) {
-          const pts = []; // Square ends distinguish the shell brackets from the work arcs.
-          for (let i = 0; i <= 8; i++) {
-            const angle = now * 0.9 + k * Math.PI + Math.max(0, Math.min(i - 1, 6)) * 0.16;
-            const r = rr + LANE.act - (i === 0 || i === 8 ? 3 : 0);
-            pts.push([x + r * Math.cos(angle), y + r * Math.sin(angle)]);
-          }
-          shell = (shell ?? PathBuilder.stroke(1.6)).add_polygon(pts, false);
-        }
-      }
-      { const a = b.a, d = Math.max(30, rr * 2 + 18); // the moon itself is pressed like its name plate (a box on whole dots is fine for a target)
-        hits.push(div().id(`mz-b-${a.id}`).absolute().left(x - d / 2).top(y - d / 2).w(d).h(d).rounded(d / 2).cursor_pointer().hover((h2) => h2.bg(EDGE + "24"))
+          moon.child(k);
+        } }
+      { const d = Math.max(30, rr * 2 + 18); // the moon itself is pressed like its name plate (a box on whole dots is fine for a target)
+        moon.child(div().id(`mz-b-${a.id}`).absolute().left(C - d / 2).top(C - d / 2).w(d).h(d).rounded(d / 2).cursor_pointer().hover((h2) => h2.bg(EDGE + "24"))
           .tooltip(`${taskOf(a) || nameOf(a)} — 눌러서 열기`).on_hover((hv) => { if (hv) SCENE.hot = a.id; else if (SCENE.hot === a.id) SCENE.hot = null; })
           .on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); SCENE.open?.(a, c); })); }
-      dark = dark.add_polygon(circle(x, y, rr), true);
-      lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
-      for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
-      const ask = b.a.status === "blocked", work = sk === "working", key = sc(sk) + (b.sel || ask || work ? "ff" : sk === "idle" ? "70" : "e0");
-      rings.set(key, (rings.get(key) ?? PathBuilder.stroke(work ? 1.8 : 1.4)).add_polygon(circle(x, y, rr + LANE.ring + (ask ? 1.4 * (1 + Math.sin(now * 4.5)) : work ? 0.8 * (1 + Math.sin(now * 1.6)) : 0), 24), true));
-      if (work) for (let k = 0; k < 2; k++) {
-        const outer = [], inner = [];
-        for (let i = 0; i <= 7; i++) {
-          const a = now * 2.6 + k * Math.PI + i * 0.22, r = rr + LANE.act, half = 0.3 + i * 0.18;
-          const c = Math.cos(a), s = Math.sin(a);
-          outer.push([x + (r + half) * c, y + (r + half) * s]);
-          inner.push([x + (r - half) * c, y + (r - half) * s]);
-        }
-        act = (act ?? PathBuilder.fill()).add_polygon(outer.concat(inner.reverse()), true);
-      }
-      if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
+      moons.push(moon);
     }
     trail.forEach((b, k) => { if (used[k]) put(b, PALE + ["8c", "4a", "20"][k]); });
     put(lead, PALE + "30");
     if (B.length) { const ends = B.map((b) => [b.lx, b.ly]); el.child(globalThis.window.paint_path(shape(`plate-ends|${ends.join(";")}`, () => ends.reduce((d, [x, y]) => d.add_polygon(circle(x, y, 1.6, 8), true), PathBuilder.fill())), EDGE + "90").absolute().left(0).top(0).w(W).h(H)); } // (the plates stand still: their dots are kept)
     if (hot) put(hot, EDGE);
-    if (nBody) { put(dark, "#203550"); put(lit, "#b0c7df"); put(craters, "#647e9a"); }
-    if (mark) put(mark, EDGE);
-    for (const [colour, b] of rings) put(b, colour);
-    if (shell) put(shell, SHELL_C);
-    if (act) put(act, "#80f8ff");
-    if (companionRim) put(companionRim, "#06121f");
-    if (sub) put(sub, "#7ff0ff");
-    if (terminal) put(terminal, SHELL_C);
-    if (prompt) put(prompt, "#23163f");
+    for (const moon of moons) el.child(moon);
     const dots = (x, y, r, n, size, spin) => { let d = PathBuilder.fill(); for (let i = 0; i < n; i++) { const q = spin + (i / n) * Math.PI * 2; d = d.add_polygon(circle(x + r * Math.cos(q), y + r * 0.8 * Math.sin(q), size, 6), true); } return d; };
     for (const [x, y, rr, p, colour] of burst) { const e = easeOut(p), o = 1 - p; // an agent arrives: two rings open out, sparks fall in onto the moon
       put(PathBuilder.stroke(1.8).add_polygon(circle(x, y, rr + 4 + 38 * e, 32), true), colour + alpha(o));
@@ -236,16 +245,22 @@ class MzOrbit extends View {
       if (p < 0.7) { put(PathBuilder.fill().add_polygon(circle(g.x, g.y, g.rr * (1 - p / 0.7)), true), "#16243a"); put(PathBuilder.stroke(1.4).add_polygon(circle(g.x, g.y, (g.rr + 4) * (1 - p / 0.7), 24), true), g.colour + alpha(o)); }
       put(PathBuilder.stroke(1.6).add_polygon(circle(g.x, g.y, g.rr + 4 + 46 * e, 32), true), ROSE + alpha(o * 0.9));
       put(dots(g.x, g.y, g.rr + 6 + 42 * e, 10, 2 * o + 0.4, 0.3), "#ffd6de" + alpha(o)); }
-    { let link = null, pulse = null; // work handed from one agent to another: a dashed line from the leader's moon, a dot running along it
+    { let link = null; // work handed from one agent to another: a dashed line from the leader's moon, a dot running along it
       for (const [from, to] of [...(SCENE.links ?? []), ...(fx && B.length > 2 ? [[B[B.length - 1].a.id, B[B.length - 2].a.id]] : [])]) { const p0 = at.get(from), p1 = at.get(to); if (!p0 || !p1) continue;
         link = (link ?? PathBuilder.stroke(1.2).dash_array([4, 4])).add_polygon([p0, p1], false);
-        const f = (now * 0.4) % 1; pulse = (pulse ?? PathBuilder.fill()).add_polygon(circle(p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, 2.4, 10), true); }
-      if (link) put(link, EDGE + "aa");
-      if (pulse) put(pulse, "#ffffff"); }
-    for (const hit of hits) el.child(hit);
+        const run = end * 0.4, f = run % 1; // (a new run is a new element: it starts at the leader's moon, it does not glide back)
+        el.child(still(glide(div().id(`mz-p-${from}-${to}-${Math.floor(run)}`).absolute().left(p0[0] + (p1[0] - p0[0]) * f - 4).top(p0[1] + (p1[1] - p0[1]) * f - 4).w(8).h(8)), 8, "pulse", () => PathBuilder.fill().add_polygon(circle(4, 4, 2.4, 10), true), "#ffffff")); }
+      if (link) put(link, EDGE + "aa"); }
     { const c = SCENE.carry; if (c?.d?.on && c.d.px != null) el.child(image(c.src).absolute().left(c.d.px - c.x0 - c.size / 2).top(c.d.py - c.y0 - c.size / 2).w(c.size).h(c.size).opacity(0.85)); }
     return el;
   }
+}
+
+// The status panel (AGENT STATUS) as its own view: drawn again only when what it shows changed (hansol.mzBoard is written with every change). In the floor it was the
+// largest part of each draw, and the floor's draws were stopped there ("mz-inbox" in render-slow.jsonl, 2026-12-03).
+class MzStatus extends View {
+  init(_p, cx) { cx.timer.every(250, (c) => { if (herdrWindow()?.visible !== false && (this.drawing || shared("hansol.mzBoard")?.at !== this.at)) c.notify(); }); }
+  render() { return timed(this, () => { const at = shared("hansol.mzBoard")?.at, el = MossesPart.prototype.mzStatusPanel.call(this); this.at = at; return el; }); }
 }
 
 // ---- The warp between the views: fly past the galaxy's core into one of its spiral arms.
@@ -282,11 +297,14 @@ export class MossesPart {
   // The clock, started from init (main.js; a timer made in a draw never redraws). While something moves it redraws every 40 ms; otherwise every second (the orbits).
   mzStartTimer(cx) {
     try { this.mzOrbit = cx.new(MzOrbit); } catch (e) { this.mzOrbit = null; }
+    try { this.mzMoons = cx.new(MzMoons); } catch (e) { this.mzMoons = null; }
+    try { this.mzStatus = cx.new(MzStatus); } catch (e) { this.mzStatus = null; }
     try { this.mzWarp = cx.new(MzWarp); } catch (e) { this.mzWarp = null; }
     cx.timer.every(TICK_MS, (c) => {
       const m = this.mz;
       if (!m || !this.isMosses() || shared("hansol.view") === "board") { SCENE.on = false; return; } // (the board shows no floor: nothing to move, the orbits' view stops too)
       const now = Date.now();
+      if (globalThis.__hudPhase && now - globalThis.__hudPhase.t > 150) { c.notify(); return; } // the App stopped the floor's last draw (office.js ph): once more, do not wait for the next change
       if (now < m.busyUntil) { c.notify(); return; }
       if (now - m.slowAt >= SLOW_MS) { m.slowAt = now; c.notify(); }
     });
@@ -516,7 +534,7 @@ export class MossesPart {
     list = list ?? []; m.nFloor = (m.nFloor ?? 0) + 1;
     { const rq = shared("hansol.mosses"); if (rq?.at && rq.at !== m.cmdAt) { m.cmdAt = rq.at; if (now - rq.at < 15000) { // a review command (herdr-app do hansol.mosses:<what>, room.js)
       const [what, arg] = String(rq.cmd).split(":");
-      if (what === "peek") m.peek = arg !== "off"; else if (what === "boot") { m.bootAt = now; this.mzBusy(BOOT_MS + 2000); } else if (what === "stat") cx.timer.after(0, () => setShared("hansol.mzStat", { n: SCENE.n ?? 0, orbitMs: SCENE.ms ?? 0, orbitCut: SCENE.cut ?? 0, floor: m.nFloor, draw: this.drawMs ?? null, at: Date.now() })); else if (what === "fx") SCENE.fx = now + 30000; else if (what === "openid") m.openId = String(rq.cmd).slice(7); else if (what === "lock") m.lockN = Number(arg) || 0; else if (what === "open") m.openN = Number(arg) || 0; else if (what === "enter") { m.enterN = arg == null ? -1 : Number(arg) || 0; WARP.nextSlow = Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1); } // enter:<n>[:<slow>] (slow: the warp n times slower, for the review pictures) else if (what === "view") { const [, yw, tl] = String(rq.cmd).split(":"); SCENE.yaw = Number(yw) || 0; SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, Number(tl) || TILT)); } else if (what === "order") { const [, f, t] = String(rq.cmd).split(":"); m.orderReq = [Number(f) - 1, Number(t) - 1]; } // view:<yaw>:<tilt> = as a drag on the empty floor; order:<from>:<to> = as a planet dragged to another place (1-based) // enter:<n> = into the n-th system, enter:0 = back to the cluster // lock:<n> = lock the n-th satellite without opening its channel
+      if (what === "peek") m.peek = arg !== "off"; else if (what === "boot") { m.bootAt = now; this.mzBusy(BOOT_MS + 2000); } else if (what === "stat") cx.timer.after(0, () => setShared("hansol.mzStat", { n: SCENE.n ?? 0, moons: SCENE.nMoons ?? 0, orbitMs: SCENE.ms ?? 0, orbitCut: SCENE.cut ?? 0, floor: m.nFloor, draw: this.drawMs ?? null, at: Date.now() })); else if (what === "fx") SCENE.fx = now + 30000; else if (what === "openid") m.openId = String(rq.cmd).slice(7); else if (what === "lock") m.lockN = Number(arg) || 0; else if (what === "open") m.openN = Number(arg) || 0; else if (what === "enter") { m.enterN = arg == null ? -1 : Number(arg) || 0; WARP.nextSlow = Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1); } // enter:<n>[:<slow>] (slow: the warp n times slower, for the review pictures) else if (what === "view") { const [, yw, tl] = String(rq.cmd).split(":"); SCENE.yaw = Number(yw) || 0; SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, Number(tl) || TILT)); } else if (what === "order") { const [, f, t] = String(rq.cmd).split(":"); m.orderReq = [Number(f) - 1, Number(t) - 1]; } // view:<yaw>:<tilt> = as a drag on the empty floor; order:<from>:<to> = as a planet dragged to another place (1-based) // enter:<n> = into the n-th system, enter:0 = back to the cluster // lock:<n> = lock the n-th satellite without opening its channel
     } } }
     const x0 = Math.max(this.termPanel && !this.demo?.() ? this.panelWidth() : 0, m.peek ? Math.round(left.width * 0.49) : 0); // peek: the review pictures (the console in the right half)
     const W = Math.max(0, left.width - this.fitMargin() - x0), H = left.height;
@@ -530,6 +548,7 @@ export class MossesPart {
         .child(image(`${A}/stars.png`).absolute().left(260).top(-90).w(2600).h(1460).loop("opacity", { from: 0.35, to: 0.04, period: 8600 }))); }
     if (W < 360 || H < 240) return this.floorTail(shell, list, sel, left, termOn, cx);
 
+    this.ph("mz-data");
     // ---- the data: systems (work spaces), satellites (agents, numbered in the systems' order), incoming (waiting approvals)
     const { byId, systems, units } = this.mzSystems(list);
     if (m.orderReq) { const [f, t] = m.orderReq, keys = systems.map((s) => s.key); m.orderReq = null; cx.timer.after(0, () => setShared("hansol.mzOrder", moveOrder(keys, f, t))); }
@@ -570,16 +589,19 @@ export class MossesPart {
     if (cur) { const S = Math.round(left.height * (0.86 + 0.08 * vp)); // inside a system: its planet close by, low on the left
       shell.child(image(`${A}/limb.png`).absolute().left(x0 - Math.round(S * 0.08)).top(left.height - Math.round(S * 0.86)).w(S).h(S).opacity(0.6 * vp)); }
     m.mid = [X + PW / 2, SY + SH / 2];
+    this.ph("mz-scene");
     this.mzTitle(root, X, TOP, systems, units, cur);
     SCENE.on = false; this.mzTop = null;
     if (PW > 0) { this.mzScene(root, X, SY, PW, SH, systems, this.mzLit(list, sel), cur);
-      if (this.mzOrbit) root.child(div().absolute().left(X).top(SY).w(0).h(0).child(this.mzOrbit)); }
+      for (const v of [this.mzOrbit, this.mzMoons]) if (v) root.child(div().absolute().left(X).top(SY).w(0).h(0).child(v)); }
+    this.ph("mz-inbox");
     this.mzChoices(alerts, cx);
     const shown = this.mzShown(alerts, now);
     this.mzInbox(root, X + (wide ? PW + 18 : 0), wide ? TOP : SY, RW, H - (wide ? TOP : SY) - 12, shown, units);
     shell.child(root);
     if (this.mzWarp) shell.child(div().absolute().left(0).top(0).w(0).h(0).child(this.mzWarp));
     if (now - m.bootAt < BOOT_MS) this.mzBoot(shell, x0, W, left, now - m.bootAt, systems.length, units.length, alerts.length);
+    this.ph("mz-tail");
     const out = this.floorTail(shell, list, sel, left, termOn, cx);
     if (this.mzTop) out.child(this.mzTop); // the planet menu: over everything on the floor
     return out;
@@ -768,7 +790,7 @@ export class MossesPart {
         .child(div().text_size(14).font_weight(600).text_color("#f2f7fd").child("INBOX")).child(cap("승인 요청")).child(div().flex_1())
         .child(cutTag(pad2(n), n ? amber : P.muted, 20, MONO)))
       .child(body);
-    root.child(v_flex().absolute().left(x).top(y).w(w).h(hMax).gap(12).child(inbox).when(!board, (e) => e.child(this.mzStatusPanel())));
+    root.child(v_flex().absolute().left(x).top(y).w(w).h(hMax).gap(12).child(inbox).when(!board, (e) => e.child(this.mzStatus ? v_flex().flex_1().min_h(0).w_full().child(this.mzStatus) : this.mzStatusPanel())));
   }
 
   // ---- the status panel (under the inbox): every agent at a glance, what it does now and what it did.
