@@ -55,6 +55,26 @@ export function freshMessages(messages, seen) {
   return { fresh: list.sort((m, n) => m.at - n.at), seen: list.reduce((s, m) => Math.max(s, Number(m.at)), seen) };
 }
 
+// Walking distance (tiles) from `start` to every tile at most 60 steps away: at(x, y), 999 when there is no way. Numbers instead of "x,y" keys:
+// the fill runs inside a draw, and the app cuts a draw that takes too long.
+export function walkDistances(walk, start) {
+  const W = walk.reduce((m, r) => Math.max(m, r.length), 0) + 2, H = walk.length + 2, d = new Array(W * H).fill(-1); // a margin of one tile all round
+  const at = (x, y) => { const v = x < -1 || y < -1 || x > W - 2 || y > H - 2 ? -1 : d[(y + 1) * W + x + 1]; return v >= 0 ? v : 999; };
+  const [sx, sy] = start;
+  if (sx < -1 || sy < -1 || sx > W - 2 || sy > H - 2) return at;
+  const q = [(sy + 1) * W + sx + 1]; d[q[0]] = 0;
+  for (let i = 0; i < q.length; i++) {
+    const c = q[i], dd = d[c]; if (dd >= 60) continue;
+    for (const n of [c + 1, c - 1, c + W, c - W]) {
+      if (n < 0 || n >= d.length || d[n] >= 0) continue;
+      const x = n % W - 1, row = walk[(n - x - 1) / W - 1];
+      if (row === undefined || row[x] !== ".") continue;
+      d[n] = dd + 1; q.push(n);
+    }
+  }
+  return at;
+}
+
 export class MeetPart {
   // From sync(): start a meeting for each new message (state.messages). The first look only learns what is there.
   meetFromState(list, cx) {
@@ -69,7 +89,8 @@ export class MeetPart {
  const k = pairKey(m.from, m.to); this.meetQueue = this.meetQueue.filter((q) => pairKey(q.from, q.to) !== k); this.meetQueue.push({ from: m.from, to: m.to, at: Date.now() }); }
     if (!this.meetQueue.length) return;
     const byId = new Map(list.map((a) => [a.id, a])), now = Date.now();
-    this.meetQueue = this.meetQueue.filter((q) => now - q.at < MEET_HOLD_MS && byId.has(q.from) && byId.has(q.to) && !this.meetEvent(byId.get(q.from), byId.get(q.to), cx));
+    const q = this.meetQueue.shift(); // one a draw, taken out before the try: a try the app cuts short is dropped, not repeated in every draw
+    if (now - q.at < MEET_HOLD_MS && byId.has(q.from) && byId.has(q.to) && !this.meetEvent(byId.get(q.from), byId.get(q.to), cx)) this.meetQueue.push(q);
     if (this.meetQueue.length && !this.meetRetry) this.meetRetry = cx.timer.after(1500, (cx) => { this.meetRetry = null; cx.notify(); }); // look again soon (a draw runs sync, which calls this)
   }
 
@@ -113,8 +134,7 @@ export class MeetPart {
     // Walking distances from both seats (one flood fill each); when the first point costs more than MEET_FAR_TILES for somebody, the point with the shortest walk for the slower one wins.
     const tiles0 = (p, d) => p?.curTile ?? d?.seat_tile ?? null, sA = tiles0(pa, dA), sB = tiles0(pb, dB);
     if (first && sA && sB) {
-      const flood = (start) => { const d = new Map([[this.tkey(start), 0]]), q = [start]; for (let i = 0; i < q.length; i++) { const [x, y] = q[i], dd = d.get(this.tkey(q[i])); if (dd >= 60) continue; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = [x + ox, y + oy], k = this.tkey(n); if (d.has(k) || !this.walkable(sc, n[0], n[1])) continue; d.set(k, dd + 1); q.push(n); } } return d; };
-      const dA2 = flood(sA), dB2 = flood(sB), cost = (pr) => Math.max(dA2.get(this.tkey(pr[0])) ?? 999, dB2.get(this.tkey(pr[1])) ?? 999);
+      const dA2 = walkDistances(sc.grid.walk, sA), dB2 = walkDistances(sc.grid.walk, sB), cost = (pr) => Math.max(dA2(...pr[0]), dB2(...pr[1]));
       if (cost(first) > MEET_FAR_TILES) {
         let best = first, bestC = cost(first);
         for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
@@ -125,7 +145,7 @@ export class MeetPart {
           if (c < bestC) { best = pr; bestC = c; }
         }
         if (bestC < cost(first)) {                                // (side 0 is the sender: the tile nearer to each walker goes to that walker)
-          const near0 = (dA2.get(this.tkey(best[0])) ?? 999) + (dB2.get(this.tkey(best[1])) ?? 999) <= (dA2.get(this.tkey(best[1])) ?? 999) + (dB2.get(this.tkey(best[0])) ?? 999);
+          const near0 = dA2(...best[0]) + dB2(...best[1]) <= dA2(...best[1]) + dB2(...best[0]);
           return near0 ? best : [best[1], best[0]];
         }
       }
