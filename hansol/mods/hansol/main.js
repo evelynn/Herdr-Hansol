@@ -40,7 +40,7 @@ class AgentHud extends View {
     this.observed = {};
     this.size = { width: 1200, height: 600 };
     const role = props()?.role ?? "board";
-    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); } // (MOSSES: the cluster view, no answer lock left over)
+    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); if (isMz()) setShared("hansol.chatEnabled", { on: false }); } // (MOSSES: the cluster view, no answer lock left over; no chat tab, its header button is gone 2026-12-04)
     if (role === "state-list" && isMz()) cx.timer.after(40, (c) => c.notify()); // (MOSSES: a second draw, so the list appears)
     if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list") return;
     if (role === "inbox") { // ★106 ② (detail.js). 13th B4: the inbox window read no collector state, so items() lacked parent_id and a child handed back to its parent still counted as 報告あり (chip 3 vs inbox 4): read the feed like the head does

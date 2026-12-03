@@ -447,7 +447,6 @@ export class MossesPart {
     };
     const iconTool = (id, name, tip, colour) => cutRow(h_flex().id(id).flex_none().items_center().cursor_pointer().tooltip(tip), 28, 9, "#0a132399", "#8fb4d84d",
       h_flex().w(22).h(20).justify_center().items_center().hover((s) => s.bg(EDGE + "22")).child(icon(name, 15, colour)));
-    const chatOn = shared("hansol.chatEnabled")?.on === true;
     const root = h_flex().id("hud-band").size_full().px(16).gap(12).items_center().bg("#0a1323").rounded(R_OUT).border(1).border_color("#8fb4d82e").text_color(P.ink)
       .on_size_change((size, cx) => { const was = this.bandW ?? 1920, now = size?.width ?? was; this.bandW = now; if ((was < 1500) !== (now < 1500) || (was < 1250) !== (now < 1250)) cx.notify(); })
       .child(div().flex_none().w(22).h(22).child(svg(`${A}/ring-seg.svg`).absolute().w(22).h(22).text_color(EDGE).spin(9000)).child(div().absolute().left(9).top(9).w(4).h(4).rounded(2).bg("#ffffff")))
@@ -468,9 +467,6 @@ export class MossesPart {
           .on_click(() => { setShared("hansol.view.at", Date.now()); setShared("hansol.view", key); }), 20, 6, view === key ? EDGE + "26" : "#00000000", "#00000000",
           div().px(5).flex().items_center().text_size(11.5).font_weight(600).text_color(view === key ? EDGE : P.muted).hover((s) => s.text_color("#ffffff")).child(label));
         return el.child(cutRow(h_flex().flex_none().items_center(), 28, 9, "#0a132399", "#8fb4d84d", h_flex().gap(2).items_center().child(seg("office", "RADAR")).child(seg("board", "BOARD")))); })
-      .child(iconTool("hansol-chat-option", "chat", chatOn ? "대화 탭: 켬 (누르면 끔)" : "대화 탭: 끔 (누르면 켬)", chatOn ? EDGE : EDGE + "77")
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); setShared("hansol.chatEnabled", { on: shared("hansol.chatEnabled")?.on !== true }); cx.notify(); }))
       .child(iconTool("hansol-settings", "settings", "설정: 레이아웃 선택 · Herdr 앱 설정", EDGE)
         .on_mouse_down("left", (e, cx) => { this.setBox = e?.bounds ?? null; cx.stop_propagation(); })
         .on_click(() => this.openSettingsMenu()));
@@ -480,6 +476,8 @@ export class MossesPart {
 
   // ---- the status line under the floor in the MOSSES layout (main.js footer())
   mzFooter(n, spaces, fresh) {
+    const rows = shared("hansol.mzBoard")?.rows; // the floor's own count (settled agents, spaces with agents), so the line agrees with OVERVIEW while a new agent waits (mzSettle)
+    if (rows) { n = rows.length; spaces = new Set(rows.map((r) => r.space)).size; }
     const fact = (k, v) => h_flex().flex_none().gap(7).items_center().child(cap(k)).child(div().text_size(12.5).font_family(MONO).text_color("#f2f7fd").child(String(v)));
     return h_flex().id("hud-footer").size_full().px(20).gap(22).items_center().bg("#050914").border_t(1).border_color("#8fb4d81a").text_color(P.ink)
       .child(fact("SATELLITES", pad2(n))).child(fact("SYSTEMS", pad2(spaces))).child(h_flex().flex_none().gap(7).items_center().child(cap("SYNC")).child(div().text_size(11.5).text_color(P.muted).child(fresh)))
