@@ -28,6 +28,46 @@ export const cutPlate = (w, h, c, fill, line) => {
   return div().relative().flex_none().w(w).h(h).child(at(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill)))
     .child(at(paint(shape(`cut-line|${w}|${h}|${c}`, () => PathBuilder.stroke(1).add_polygon(cutBox(w, h, c), true)), line)));
 };
+// ---- The appearing (2026-12-03): how a MOSSES panel comes in (a box with two corners cut, cutBox), about 1 s:
+// its lines are drawn one by one, straight (top, bottom, left, right), the outline flickers twice, lights up as neon with a surge of glow,
+// then its glass fills in and its content shows.
+// Transitions run only on a change: the first draw of an opening has every line at 0 and every layer clear, the next draws the end state
+// (each step waits its delay). So the caller must draw once more soon after the first (a busy floor, or a timer).
+// firstDraw(key, token): true on the first draw of one opening (token: what opened it, e.g. the open-state object; a new token is a new opening).
+const DRAWN = new Map();
+export const firstDraw = (key, token) => { if (DRAWN.get(key) === token) return false; if (DRAWN.size > 400) DRAWN.clear(); DRAWN.set(key, token); return true; };
+const cutLine = (w, h, c, colour, width, pad) => paint(shape(`cut-ol|${w}|${h}|${c}|${width}|${pad}`, () => PathBuilder.stroke(width).add_polygon(cutBox(w, h, c).map(([x, y]) => [x + pad, y + pad]), true)), colour)
+  .absolute().left(-pad).top(-pad).w(w + pad * 2).h(h + pad * 2);
+// A layer shown from `on` ms to `off` ms (off null: it stays); fade: how long it takes to go.
+const span = (id, w, h, first, on, off, el, fade = 16) => div().id(`${id}-off`).absolute().left(0).top(0).w(w).h(h).opacity(first || off == null ? 1 : 0).transition("opacity", { delay: off ?? 0, duration: fade, easing: "ease-out" })
+  .child(div().id(id).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", { delay: on, duration: 16, easing: "linear" }).child(el));
+// The lines cut one by one from t0 over ms, as by a blade: each a fast straight stroke (top, bottom: left to right; left, right: top to bottom)
+// whose white-hot cut runs past both ends and dies away, leaving the line. The cut corners come last.
+const SLASH = 16; // how far a cut runs past the box's corner
+const drawLines = (id, w, h, c, colour, first, t0, ms) => { const gap = ms / 4, d = Math.round(gap * 0.6), at = (k) => Math.round(t0 + k * gap), tr = (k) => ({ delay: at(k), duration: d, easing: "ease-in" });
+  const hot = (k, el) => span(`${id}-hot${k}`, w, h, first, at(k), at(k) + d + 40, el, 220); // the cut's glint: drawn with its line, then fading
+  const out = div().id(id).absolute().left(0).top(0).w(w).h(h);
+  [[c, 0, w - c, true], [0, h - 1, w - c, true], [0, c, h - c, false], [w - 1, 0, h - c, false]].forEach(([x, y, len, across], k) => {
+    const line = (key, e, l) => across ? e.left(x - l).top(y).h(1).w(first ? 0 : len + l * 2).transition("width", tr(k)) : e.left(x).top(y - l).w(1).h(first ? 0 : len + l * 2).transition("height", tr(k));
+    out.child(line(`${id}-${k}`, div().id(`${id}-${k}`).absolute().bg(colour), 0))
+      .child(hot(k, line(`${id}-hc${k}`, div().id(`${id}-hc${k}`).absolute().bg("#f2feff"), SLASH))); });
+  return out.child(span(`${id}-c`, w, h, first, t0 + ms, null, cutLine(w, h, c, colour, 1, 0))); };
+// A panel (w x h) that appears in `ms` (as fractions of it): lines 0-0.36, flicker 0.43-0.53, neon from 0.57 (its surge fades 0.6-0.85),
+// glass 0.6-0.8, content 0.7-1. content: laid out from the panel's top left (null: the outline alone).
+// o: { c (the cut, 10), line (the neon colour, #rrggbb), fill (null: no glass), ms (1000) }.
+export const appear = (id, w, h, first, content, o = {}) => {
+  const { c = 10, line = NEON, fill = "#07111ffa", ms = 1000 } = o, t = (x) => Math.round(ms * x), fade = (from, to) => ({ delay: t(from), duration: t(to - from), easing: "ease-out" });
+  const neon = div().absolute().left(0).top(0).w(w).h(h).child(cutLine(w, h, c, line + "1c", 8, 6)).child(cutLine(w, h, c, line + "40", 4, 6)).child(cutLine(w, h, c, line, 1.2, 6));
+  return div().id(id).relative().flex_none().w(w).h(h)
+    .when(!!fill, (e) => e.child(div().id(`${id}-glass`).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", fade(0.6, 0.8))
+      .child(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill).absolute().left(0).top(0).w(w).h(h))))
+    .child(span(`${id}-draw`, w, h, first, 0, t(0.4), drawLines(`${id}-ln`, w, h, c, line + "cc", first, 0, t(0.36))))
+    .child(span(`${id}-f1`, w, h, first, t(0.43), t(0.47), cutLine(w, h, c, line + "99", 1, 0)))
+    .child(span(`${id}-f2`, w, h, first, t(0.5), t(0.53), cutLine(w, h, c, line, 1.2, 0)))
+    .child(span(`${id}-surge`, w, h, first, t(0.57), t(0.6), cutLine(w, h, c, line + "66", 12, 6), t(0.25)))
+    .child(span(`${id}-neon`, w, h, first, t(0.57), null, neon))
+    .when(!!content, (e) => e.child(div().id(`${id}-in`).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", fade(0.7, 1)).child(content)));
+};
 // The ends of a cut row: as wide as its content (a wedge each side, the middle a bordered strip).
 const wedge = (h, c, fill, line, right) => { const pts = () => right ? [[0, 0.5], [c - 0.5, 0.5], [c - 0.5, h - c], [0, h - 0.5]] : [[c, 0.5], [0.5, c], [0.5, h - 0.5], [c, h - 0.5]], at = (e) => e.absolute().left(0).top(0).w(c).h(h), key = `${right}|${h}|${c}`;
   return div().relative().flex_none().w(c).h(h).child(at(paint(shape(`wedge-fill|${key}`, () => PathBuilder.fill().add_polygon(pts(), true)), fill))).child(at(paint(shape(`wedge-line|${key}`, () => PathBuilder.stroke(1).add_polygon(pts(), false)), line))); };

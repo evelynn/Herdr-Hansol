@@ -14,6 +14,7 @@ import { RAD, STATES, STATE, SHELL_STATE, answeredView, LONG_IDLE_MS, ROOM, REFR
 import { ICON_DIR, icon } from "./icons.js";
 import { UI, LOGO_W, LOGO_H, LOGO_HEAD, CARET, showCaret, chipPeople, chipAction, chipListHeight, CHIP_LIST, clipName, NAME_EM_FULL } from "./ui-rules.js";
 import { OfficePart, GUILD, MOSSES } from "./office.js";
+import { isMz, appear } from "./mz-ui.js";
 import { MossesPart } from "./mosses.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -40,6 +41,7 @@ class AgentHud extends View {
     this.size = { width: 1200, height: 600 };
     const role = props()?.role ?? "board";
     if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); } // (MOSSES: the cluster view, no answer lock left over)
+    if (role === "state-list" && isMz()) cx.timer.after(40, (c) => c.notify()); // (MOSSES: a second draw, so the list appears)
     if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list") return;
     if (role === "inbox") { // ★106 ② (detail.js). 13th B4: the inbox window read no collector state, so items() lacked parent_id and a child handed back to its parent still counted as 報告あり (chip 3 vs inbox 4): read the feed like the head does
       this.watchApprovals(cx);
@@ -409,7 +411,8 @@ class AgentHud extends View {
     const groups = new Map();
     for (const a of people) { const key = a.room || "기타"; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(a); }
     const rows = grouped ? [...groups].flatMap(([name, members]) => [{ heading: name }, ...members]) : people;
-    return v_flex().id("state-list").size_full().p(CHIP_LIST.pad).gap(0).bg(P.paper).overflow_y_scrollbar()
+    const mz = isMz(), first = mz && !this.slShown; this.slShown = true;
+    const el = v_flex().id("state-list").size_full().p(CHIP_LIST.pad).gap(0).when(!mz, (e) => e.bg(P.paper)).overflow_y_scrollbar()
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .children(rows.map((a) => a.heading ? div().flex_none().h(25).px(8).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child(a.heading) : h_flex().id(`sl-${a.id}`).w_full().flex_none().h(CHIP_LIST.row).px(8).gap(8).items_center().rounded(RAD(8)).cursor_pointer()
         .hover((s) => s.bg(st?.wash ?? P.raised))
@@ -419,6 +422,9 @@ class AgentHud extends View {
           .child(div().truncate().text_size(UI.text.body).font_weight(700).text_color(P.ink).child(clipName(a.name, NAME_EM_FULL)))
           .when(!!a.room && !grouped, (el) => el.child(div().truncate().text_size(UI.text.small).text_color(P.muted).child(a.room))))
         .child(div().flex_none().text_size(UI.text.small).font_weight(700).text_color(st?.color ?? P.muted).child(a.since ? ago(a.since) : ""))));
+    if (!mz) return el;
+    const h = Math.min((shared("hansol.win")?.h ?? 900) - 80, chipListHeight(people.length) + (grouped ? groups.size * 25 : 0)); // (the popup's height, as pressChip opens it)
+    return appear("state-list-ap", CHIP_LIST.w, h, first, el, { fill: "#0a1323f2", ms: 600 }); // (mz-ui.js appear)
   }
 
   // Office / Board in one layout: sets shared "hansol.view" ("office" is the default).

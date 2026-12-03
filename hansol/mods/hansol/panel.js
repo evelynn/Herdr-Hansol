@@ -10,6 +10,7 @@ import { iconBtn, inlineRename, renameState, splitHandle } from "./ui.js";
 import { cleanWidths, LEFT_W, ellipsize, nameEm, clipName, tidyCut, UI, PANEL_HINT } from "./ui-rules.js";
 import { icon } from "./icons.js";
 import { openTerminalWindow } from "./terminal-window.js";
+import { isMz, NEON, NEON_FILL, LINE, R_OUT, R_IN, cutTag, appear } from "./mz-ui.js";
 
 export const LEFT_PAD = 48, PANEL_W = 280, PANEL_STRIP_W = 36,PANEL_ROWS_MAX = 40;
 export const PANEL_FLASH_MS = 8000; // ★104 U12 a message under the heading stays 8 s
@@ -368,13 +369,13 @@ export class PanelPart {
     }
 
   termPanel(left, list, cx) {
-    const stop = (_e, cx) => cx.stop_propagation();
+    const stop = (_e, cx) => cx.stop_propagation(), mz = isMz(); // mz: MOSSES draws the list as its other panels (glass, thin neon-blue line, small type; 2026-12-03)
     if (this.panelOpen() && this.panelStale()) { this.panelReadAt = Date.now(); cx.spawn(async (cx2) => this.panelRead(cx2)); } // ★105 N6/N3: a list older than 7 s is read again (not only from the timer)
-    if (!this.panelOpen()) { // folded: a thin strip: the arrow, "一覧" down it (13th D4: the word of what it opens), and a small legend icon
+    if (!this.panelOpen()) { this.listShown = false; // folded: a thin strip: the arrow, "一覧" down it (13th D4: the word of what it opens), and a small legend icon
       return v_flex().id("term-panel").absolute().left(0).top(8).w(PANEL_STRIP_W).h(Math.min(190, left.height - 70)).items_center().justify_center().gap(2)
-        .rounded_r(8).bg((P.paper + "ee")).border(1).border_color(P.line).cursor_pointer().hover((s) => s.bg(P.raised))
+        .rounded_r(mz ? R_OUT : 8).bg(mz ? "#0a1323e6" : (P.paper + "ee")).border(1).border_color(mz ? LINE : P.line).cursor_pointer().hover((s) => s.bg(mz ? "#102336" : P.raised))
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); this.panelSet(true, cx); })
-        .child(div().text_size(16).font_weight(700).text_color(P.ink).child("▶")).children(["목", "록"].map((c) => div().text_size(TXT.small).font_weight(700).text_color(P.ink).child(c)))
+        .child(mz ? icon("right", 14, NEON) : div().text_size(16).font_weight(700).text_color(P.ink).child("▶")).children(["목", "록"].map((c) => div().text_size(mz ? 12 : TXT.small).font_weight(mz ? 600 : 700).text_color(mz ? "#dcecff" : P.ink).child(c)))
         .child(div().h(4));
     }
     this.loadWidths(cx);
@@ -411,15 +412,15 @@ export class PanelPart {
         .on_mouse_up("left", (_e, cx2) => { if (this.pdrag && (id || free)) { cx2.stop_propagation(); this.panelDrop(id, cx2, free); } })
         // ★105 (codex_3) ▾ (folds the space) · folder · name · count in a round badge · a blue square "＋"
         .child(okey ? iconBtn(`sp-fold-${okey}`, spFolded(okey) ? "right" : "down", (cx2) => { const f = (this.spFolded ??= new Set()); if (f.has(okey)) f.delete(okey); else f.add(okey); cx2.notify(); }, { size: UI.hit, isize: 14 }) : div().flex_none().w(UI.hit).h(BTN))
-        .child(icon("folder", 20, "#e0a90f"))
+        .child(mz ? icon("folder", 16, "#a9c4e4") : icon("folder", 20, "#e0a90f"))
         .child(sel ? inlineRename(`sprn-${id}`, this.spRename.state, (cx2) => this.doSpaceRename(id, cx2), (cx2) => { this.spRename = null; cx2.notify(); }, TXT.body)
-          : h_flex().flex_1().min_w(0).gap(8).items_center().child(div().min_w(0).truncate().text_size(TXT.body).font_weight(700).text_color(P.ink).child(headText(W, h.label, count, { more: !sel && !!id && (show || menuOn || !!h.empty), plus: !sel && plusOk, trash: trashOk }))) // 25th L4: the end is tidy ("…" never after "_")
-            .child(div().flex_none().min_w(24).h(22).px(7).flex().items_center().justify_center().rounded(11).bg("#334155").text_size(TXT.small).font_weight(700).text_color(P.ink).child(String(count))))
+          : h_flex().flex_1().min_w(0).gap(8).items_center().child(div().min_w(0).truncate().text_size(mz ? 14 : TXT.body).font_weight(mz ? 600 : 700).text_color(mz ? "#f2f7fd" : P.ink).child(mz ? h.label : headText(W, h.label, count, { more: !sel && !!id && (show || menuOn || !!h.empty), plus: !sel && plusOk, trash: trashOk }))) // 25th L4: the end is tidy ("…" never after "_")
+            .child(mz ? div().flex_none().whitespace_nowrap().text_size(11).font_family("Consolas").text_color(P.muted).child(String(count)) : div().flex_none().min_w(24).h(22).px(7).flex().items_center().justify_center().rounded(11).bg("#334155").text_size(TXT.small).font_weight(700).text_color(P.ink).child(String(count))))
         // ★107 "⋯" (the menu: folder / 名前を変える / 閉じる): on hover, while open, and always on an empty space (so it can be closed)
         .when(!sel && !!id && (show || menuOn || !!h.empty), (e) => e.child(iconBtn(`sp-more-${id}`, "more", (cx2) => { this.spMenu = menuOn ? null : id; cx2.notify(); }, { size: BTN, isize: ICO, color: P.ink, frame: true, active: menuOn, tip: "메뉴" })))
         .when(trashOk, (e) => e.child(iconBtn(`sp-trash-${okey ?? h.key}`, "trash", () => { this.spMenu = null; askDel(); }, { size: BTN, isize: ICO, red: true, tip: "공간 삭제: 안의 터미널도 종료됩니다 (확인 후 진행)" })))
         // ★103-2 "＋" on every heading (always shown). ★107: it opens the launch window with THIS room chosen. ★105: a filled blue square like codex_3
-        .when(!sel && plusOk, (e) => e.child(div().id(`sp-plus-${okey}`).flex_none().w(BTN).h(BTN).flex().items_center().justify_center().rounded(RAD(8)).bg(P.select).cursor_pointer().hover((s) => s.bg("#314e70"))
+        .when(!sel && plusOk, (e) => e.child(mz ? iconBtn(`sp-plus-${okey}`, "plus", (cx2) => { this.newAgentFor(okey, null); cx2.notify(); }, { size: BTN, isize: 16, color: NEON, tip: "에이전트 추가" }) : div().id(`sp-plus-${okey}`).flex_none().w(BTN).h(BTN).flex().items_center().justify_center().rounded(RAD(8)).bg(P.select).cursor_pointer().hover((s) => s.bg("#314e70"))
           .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); this.newAgentFor(okey, null); cx2.notify(); }).child(icon("plus", 18, P.blue))));
     };
     const spFolded = (k) => !!k && !!this.spFolded?.has(k) && !q;
@@ -447,9 +448,9 @@ export class PanelPart {
         .when(r.star, (e) => e.child(div().id(`pn-crown-${r.address}`).flex_none().w(18).h(18).flex().items_center().justify_center().child(icon("crown", 16, "#e0a90f")))) // ★106-4 a crown on the leader's row (a leader = has workers: the floor's gold ring)
         .child(ren ? inlineRename(`rn-${r.address}`, ren.state, (cx2) => this.doRename(a, cx2), (cx2) => { this.renaming = null; cx2.notify(); }, TXT.body)
           : (() => { const ln = listName(r, tg); // 25th L5: "Claude Code（Opus 5.5）" -> the name, then "Opus 5.5" as a pale word (dropped when the room is short); L4: a tidy cut
-            return ln.model ? h_flex().id(`pn-name-${r.key}`).flex_1().min_w(0).gap(6).items_center().child(div().flex_none().text_size(TXT.body).text_color(P.ink).child(ln.text))
-                .child(div().id(`pn-model-${r.key}`).flex_none().text_size(TXT.small).text_color(P.muted).child(ln.model)).child(div().flex_1().min_w(0))
-              : div().id(`pn-name-${r.key}`).flex_1().min_w(0).truncate().text_size(TXT.body).text_color(P.ink)
+            return ln.model ? h_flex().id(`pn-name-${r.key}`).flex_1().min_w(0).gap(6).items_center().child(div().flex_none().text_size(mz ? 13.5 : TXT.body).text_color(P.ink).child(ln.text))
+                .child(div().id(`pn-model-${r.key}`).flex_none().text_size(mz ? 11 : TXT.small).text_color(P.muted).child(ln.model)).child(div().flex_1().min_w(0))
+              : div().id(`pn-name-${r.key}`).flex_1().min_w(0).truncate().text_size(mz ? 13.5 : TXT.body).text_color(P.ink)
                 .when(nameCut(r, tg), (e) => e.tooltip(String(r.label))) // ★14a C1: a name cut by "…" shows in full as the pointer's tooltip (the same `.tooltip` as iconBtn's tip)
                 .child(ln.text); })()) // ★107 W1: min_w 0 (rowTags leaves the name its room); the right-hand actions never get pushed out
         .when(!ren && tg.workers, (e) => e.child(div().flex_none().px(6).py(1).rounded(RAD(8)).bg("#493a24").text_size(TXT.small).text_color("#f4ce76").child(`작업자 ${r.kids}`)))
@@ -469,7 +470,8 @@ export class PanelPart {
     const emptyHint = (g) => (g.head?.spaceId && !g.head.tui && !g.head.free && !g.terms.some((t) => !t.shell) && !(this.spRename?.id === g.head.spaceId))
       ? [div().id(`pn-hint-${g.head.spaceId}`).pl(UI.hit + 31).h(22).flex().items_center().text_size(TXT.small).text_color(P.muted).child("＋로 에이전트 추가")] : [];
     const rowsEl = shown.flatMap((g) => [...(g.head ? [spaceRow(g)] : []), ...(g.head ? emptyHint(g) : []),...(g.head && this.spMenu ? [this.spMenuView(g, sp, list)].filter(Boolean) : []), ...(g.head && spFolded(g.head.spaceId ?? (g.head.free ? "free" : null)) ? [] : g.terms.map(termRow))]);
-    return v_flex().id("term-panel").absolute().left(0).top(8).w(W).h(Math.max(160, left.height - 16)).p(6).gap(4).rounded_r(10).bg((P.paper + "f2")).border(1).border_color(P.line)
+    const PH = Math.max(160, left.height - 16), first = mz && !this.listShown; this.listShown = true; if (first) this.mzBusy?.(900); // (MOSSES: it appears, mz-ui.js appear; busy: the next draws come at once)
+    const panel = v_flex().id("term-panel").absolute().left(0).top(mz ? 0 : 8).w(W).h(PH).p(6).gap(4).when(!mz, (e) => e.rounded_r(10).bg(P.paper + "f2").border(1).border_color(P.line))
       .on_mouse_down("left", (_e, cx2) => { cx2.stop_propagation(); if (this.spMenu) { this.spMenu = null; cx2.notify(); } }) // ★9b Z2: a press on the list's empty part closes the "⋯" menu (the menu's own items and the "⋯" buttons stop the press themselves)
       .on_mouse_down_out((_e, cx2) => { if (this.spMenu) { this.spMenu = null; cx2.notify(); } }) // ★9b Z2: a press outside the list (the floor, the right window) closes it too
       .on_scroll_wheel((_e, cx2) => cx2.stop_propagation())
@@ -481,9 +483,11 @@ export class PanelPart {
         // ★103-4-1 the fold button: an arrow pointing to the edge it folds to (left), 32px
         // ★104 U13 the same look as the right head's fold button: a frameless icon button (the left one pointed with a framed text arrow)
         .child(iconBtn("term-panel-fold", "left", (cx2) => this.panelSet(false, cx2), { size: BTN, isize: ICO, tip: "목록 접기" })) // ★107 W8 a tooltip: what "‹" does
-        .child(div().flex_1().text_size(UI.text.strong).font_weight(700).text_color(P.ink).child("작업 공간")))
+        .child(mz ? h_flex().flex_1().min_w(0).gap(8).items_center().child(div().text_size(14).font_weight(600).text_color("#f2f7fd").child("WORKSPACES")).child(div().text_size(10.5).text_color(P.muted).child("작업 공간"))
+            .child(div().flex_1()).child(cutTag(String(groups.filter((g) => g.head).length).padStart(2, "0"), P.muted, 20, "Consolas")).child(div().w(4))
+          : div().flex_1().text_size(UI.text.strong).font_weight(700).text_color(P.ink).child("작업 공간")))
       // ★103 polish: a short hint under the heading (small, pale). Not about parent/child moves.
-      .child(div().id("pn-hint").flex_none().px(8).min_w(0).truncate().text_size(TXT.small).text_color("#c2cede").child(PANEL_HINT)) // ★107 W8: one step darker than P.muted (was too pale to read); ★104 U8 14px
+      .child(div().id("pn-hint").flex_none().px(8).min_w(0).truncate().text_size(mz ? 11 : TXT.small).text_color(mz ? P.muted : "#c2cede").child(PANEL_HINT)) // ★107 W8: one step darker than P.muted (was too pale to read); ★104 U8 14px
       // ★103-2 the "＋ エージェント" / "＋ ターミナル" buttons are gone from here: every space heading has its own "＋" (kind -> model)
       .when(!!this.psearch, (e) => e.child(h_flex().flex_none().h(34).px(8).gap(6).items_center().rounded(RAD(8)).border(1).border_color(P.line).bg(P.paper).child(icon("search", 16, P.muted)).child(div().flex_1().min_w(0).child(Input.new(this.psearch)))))
       .when(!!this.panelMsg, (e) => e.child(div().flex_none().px(8).py(4).rounded(RAD(6)).bg("#472c36").text_size(TXT.small).text_color("#d6455d").child(String(this.panelMsg))))
@@ -497,17 +501,17 @@ export class PanelPart {
       .child(div().id("term-panel-body").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(1).children(rowsEl.length ? rowsEl
         : [div().id("pn-empty").px(8).py(8).text_size(TXT.small).text_color(P.muted).child(q ? "검색 결과 없음" : this.panelHc ? "표시할 터미널이 없습니다" : this.panelHcErr ? "불러오지 못했습니다" : "불러오는 중…")])))
       // ★106 (★105 追加) "新しいエージェント" at the bottom: ★107 opens the launch window (the chosen person's room, else the first room)
-      .child(div().id("pn-new-agent").flex_none().h(UI.hit + 4).mt(2).px(10).gap(8).flex().items_center().justify_center().rounded(RAD(8)).bg(P.select).cursor_pointer().hover((s) => s.bg("#314e70"))
+      .child(div().id("pn-new-agent").flex_none().h(UI.hit + 4).mt(2).px(10).gap(8).flex().items_center().justify_center().rounded(mz ? R_IN : RAD(8)).bg(mz ? NEON_FILL : P.select).when(mz, (e) => e.border(1).border_color(NEON + "aa")).cursor_pointer().hover((s) => s.bg(mz ? NEON + "33" : "#314e70"))
         .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); this.newAgentOpen(shown, sp, list); cx2.notify(); })
-        .child(icon("plus", 18, P.blue)).child(div().text_size(TXT.body).font_weight(700).text_color(P.blue).child("새 에이전트")))
+        .child(icon("plus", 18, P.blue)).child(div().text_size(mz ? 13 : TXT.body).font_weight(700).text_color(P.blue).child("새 에이전트")))
       // Atlas Code (atlas-tui project)
-      .child(div().id("pn-new-atlas").flex_none().h(UI.hit).mt(2).px(10).gap(8).flex().items_center().justify_center().rounded(RAD(8)).border(1).border_color("#2b5fd9").bg(P.paper).cursor_pointer().hover((s) => s.bg("#22334d"))
+      .child(div().id("pn-new-atlas").flex_none().h(UI.hit).mt(2).px(10).gap(8).flex().items_center().justify_center().rounded(mz ? R_IN : RAD(8)).border(1).border_color(mz ? LINE : "#2b5fd9").bg(P.paper).cursor_pointer().hover((s) => s.bg(mz ? "#102336" : "#22334d"))
         .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); this.newAtlasOpen(shown, sp, list); cx2.notify(); })
-        .child(icon("p-atlas", 16, "#5b8cff")).child(div().text_size(TXT.small).font_weight(700).text_color(P.ink).child("Atlas Code")))
+        .child(icon("p-atlas", 16, "#5b8cff")).child(div().text_size(mz ? 12.5 : TXT.small).font_weight(700).text_color(P.ink).child("Atlas Code")))
       // ★107 (判断4) "スペースを作る": the make-a-space window (name + folder). The left list shows an empty space too; the floor draws only rooms with a person.
-      .child(div().id("pn-new-space").flex_none().h(UI.hit).px(10).gap(8).flex().items_center().justify_center().rounded(RAD(8)).border(1).border_color(P.line).bg(P.paper).cursor_pointer().hover((s) => s.bg(P.raised))
+      .child(div().id("pn-new-space").flex_none().h(UI.hit).px(10).gap(8).flex().items_center().justify_center().rounded(mz ? R_IN : RAD(8)).border(1).border_color(mz ? LINE : P.line).bg(P.paper).cursor_pointer().hover((s) => s.bg(mz ? "#102336" : P.raised))
         .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); this.newSpaceStart(cx2); })
-        .child(icon("room-add", 16, P.ink)).child(div().text_size(TXT.small).font_weight(700).text_color(P.ink).child("공간 만들기")))
+        .child(icon("room-add", 16, P.ink)).child(div().text_size(mz ? 12.5 : TXT.small).font_weight(700).text_color(P.ink).child("공간 만들기")))
       // ★95-8 the picked row follows the pointer (a small chip beside it, so it never sits under the pointer)
       .when(!!this.pdrag?.label, (e) => e.child(div().absolute().left((this.pdrag.x ?? 0) + 12).top((this.pdrag.y ?? 0) - 8 + 8).px(8).py(3).rounded(RAD(6)).bg(P.paper).border(1).border_color(P.blue).shadow_md().text_size(TXT.small).text_color(P.ink).child(ellipsize(String(this.pdrag.label), 16))))
       .child(splitHandle("left-split", (e, cx2) => { this.resizeStart("left", e.position.x); cx2.notify(); }, this.resize?.side === "left").right(-3))
@@ -515,5 +519,6 @@ export class PanelPart {
       .child(v_flex().id("left-split-grip").absolute().right(-6).top(Math.max(40, Math.round(left.height / 2) - 22)).w(12).h(44).items_center().justify_center().gap(4).rounded(RAD(6)).bg(P.paper).border(1).border_color("#526277").cursor_col_resize()
         .on_mouse_down("left", (e, cx2) => { cx2.stop_propagation(); this.resizeStart("left", e.position.x); cx2.notify(); })
         .children([0, 1, 2].map((i) => div().w(3).h(3).rounded(2).bg(this.resize?.side === "left" ? P.blue : "#9a9588"))));
+    return mz ? div().absolute().left(0).top(8).child(appear("term-panel-ap", W, PH, first, panel, { c: 12, fill: "#0a1323d9", ms: 600 })) : panel;
   }
 }
