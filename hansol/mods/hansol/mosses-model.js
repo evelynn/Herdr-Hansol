@@ -268,3 +268,36 @@ export function pastWork(h, task, n) {
   for (let i = (h ?? []).length - 1; i >= 0 && out.length < n; i--) { const e = h[i]; if (!sameWork(e.text, task) && !out.some((o) => sameWork(o.text, e.text))) out.push(e); }
   return out;
 }
+
+// ---- Colour themes (2026-12-10, docs/mosses-theme.md "색상 테마"). The shapes stay; the accent, the tone of the navy plates and the backdrop change.
+// neon: the accent (lines, selection, icons); work: the lit "working" colour. Both stay clear of the states' colours (approval amber, report green,
+// shell violet: 35 degrees of hue at least, tests/mz_theme.test.mjs) so every state reads apart in every theme; tone: [hue, saturation x] the navy / blue-grey colours are moved to
+// (null: the default, unchanged); bg: the backdrop, deep space in the theme's colours (tools/mosses-themes.py, 2026-12-10: space, not patterns);
+// lift: how much lighter grey-blue text and lines get (they sit over a busy picture); stars: how much of the star layers shows; dim: the backdrop's opacity (the picture must not cover the screen: about 0.06-0.08 at its 95th percentile,
+// as the default space.jpg 0.06, 2026-12-10; tools/mosses-themes.py); term: the terminal colours (themes/<term>.json).
+export const THEMES = [
+  { key: "neon", label: "네온 청록", sub: "기본 · 남색 우주, 청록 강조", neon: "#56d3ea", work: "#3ee6d2", tone: null, bg: "space.jpg", stars: 1, term: "mosses" },
+  { key: "cyber", label: "사이버펑크", sub: "남보라 우주 · 네온 핑크레드와 시안", neon: "#ff2a6d", work: "#05d9e8", tone: [245, 1.1], bg: "bg-cyber.jpg", stars: 1, lift: 0.08, term: "mosses-cyber" },
+  { key: "synth", label: "신스웨이브", sub: "보라 우주 · 핫 마젠타와 시안", neon: "#ff4ff0", work: "#2de2e6", tone: [285, 1.2], bg: "bg-synth.jpg", stars: 1, lift: 0.08, term: "mosses-synth" },
+  { key: "toxic", label: "톡식 라임", sub: "짙은 청록 우주 · 애시드 라임과 시안", neon: "#c6ff1a", work: "#00d9ff", tone: [170, 0.9], bg: "bg-toxic.jpg", stars: 1, lift: 0.08, term: "mosses-toxic" },
+  { key: "blue", label: "일렉트릭 블루", sub: "짙은 파랑 우주 · 전기 파랑과 아쿠아", neon: "#5a8dff", work: "#3cf0ff", tone: [225, 1.3], bg: "bg-blue.jpg", stars: 1, lift: 0.08, term: "mosses-blue" },
+];
+// A colour moved into the theme's tone: navy / blue-grey (hue 200-235) to the theme's hue, cyan (165-200, saturated) to the accent's hue.
+// Other colours (the states' amber, rose, green, violet) stay. Pure: (hex "#rrggbb[aa]", theme) -> hex.
+export function toneOf(hex, t) {
+  if (!t?.tone || typeof hex !== "string" || !/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) return hex;
+  const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), mn = Math.min(...n), l = (mx + mn) / 2, d = mx - mn;
+  if (d < 0.02) return hex; // grey
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; h = (h * 60 + 360) % 360;
+  let H2, S2;
+  let L2 = l;
+  if (h >= 200 && h <= 235) { H2 = t.tone[0]; S2 = Math.min(1, s * t.tone[1]); if (s < 0.6 && l > 0.3 && l < 0.86) L2 = Math.min(0.93, l + (t.lift ?? 0)); } // lift: text and lines brighter over a patterned backdrop
+  else if (h >= 165 && h < 200 && s > 0.35) { H2 = hueOf(t.neon); S2 = s; }
+  else return hex;
+  const c = (1 - Math.abs(2 * L2 - 1)) * S2, x = c * (1 - Math.abs(((H2 / 60) % 2) - 1)), m = L2 - c / 2, k = Math.floor(H2 / 60) % 6;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k];
+  return "#" + rgb.map((v) => Math.round(Math.max(0, Math.min(1, v + m)) * 255).toString(16).padStart(2, "0")).join("") + hex.slice(7);
+}
+const hueOf = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);
+  if (!d) return 0; const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };

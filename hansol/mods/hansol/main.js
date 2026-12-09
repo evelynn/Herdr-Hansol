@@ -6,14 +6,16 @@
 // live status from agents(), so they update at once.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, appHome, closeOverlay, exec, home, nextCommand, openOverlay, panes, props, readTextFile, run,
+import { agents, appHome, notify, layout, closeOverlay, exec, home, nextCommand, openOverlay, panes, props, readTextFile, run,
   setAgentOrder, setShared, spaces, shared, theme, watchFolder, window as herdrWindow, writeTextFile } from "herdr"; // 13th: herdr's `window` is the title-bar function; the gpui `window` (viewport_size) is globalThis.window — never import it bare
 import { isGenericTitle, applyLaunchKinds } from "./actions.js";
 import { withDefaults, problemText } from "./config-defaults.js";
 import { RAD, STATES, STATE, SHELL_STATE, answeredView, LONG_IDLE_MS, ROOM, REFRESH_MS, P, dot, chip, badge, ago, platform, platformIcon, blockedText, applyRoomTitles, applyColors, fmtMem, hasMem, CHIP_X, chipLeft, activityLabel, activityText } from "./common.js";
 import { ICON_DIR, icon } from "./icons.js";
 import { UI, LOGO_W, LOGO_H, LOGO_HEAD, CARET, showCaret, chipPeople, chipAction, chipListHeight, CHIP_LIST, clipName, NAME_EM_FULL } from "./ui-rules.js";
-import { OfficePart, GUILD, MEADOW, MOSSES } from "./office.js";
+import { OfficePart, GUILD, MOSSES } from "./office.js";
+import { isMz, appear, tn, mzTheme, THEMES } from "./mz-ui.js";
+import { toneOf } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -29,7 +31,9 @@ import { GitPart } from "./git-tree.js";
 import { GitWorkPart } from "./git-work.js";
 import { RankPart } from "./rank.js";
 
-const SETTINGS_MENU = { w: 300, h: 288, row: 46 }; // 2026-11-19 the "설정" menu (heading 25 + 5 rows + a line + padding; 2026-11-26 + 모세스)
+const SETTINGS_MENU = { w: 300, h: 192, row: 46, theme: 42 }; // 2026-11-19 the "설정" menu (heading 25 + 3 rows + a line + padding; 2026-12-03 two layouts)
+// 2026-12-10 + MOSSES colour themes: a line, a heading and one row (theme px) per theme
+const settingsMenuH = () => SETTINGS_MENU.h + (isMz() ? 9 + 2 + 25 + 2 + THEMES.length * (SETTINGS_MENU.theme + 2) + 8 : 0); // (each child + the 2 px gap; 8: slack)
 const FADE_MS = 0; // no fade: a fade from 0 shows the empty beige ground for ~100 ms (reviews 5); the switch is immediate
 
 class AgentHud extends View {
@@ -39,7 +43,8 @@ class AgentHud extends View {
     this.observed = {};
     this.size = { width: 1200, height: 600 };
     const role = props()?.role ?? "board";
-    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); } // (MOSSES: the cluster view, no answer lock left over)
+    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); if (isMz()) setShared("hansol.chatEnabled", { on: false }); } // (MOSSES: the cluster view, no answer lock left over; no chat tab, its header button is gone 2026-12-04)
+    if (role === "state-list" && isMz()) cx.timer.after(40, (c) => c.notify()); // (MOSSES: a second draw, so the list appears)
     if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list") return;
     if (role === "inbox") { // ★106 ② (detail.js). 13th B4: the inbox window read no collector state, so items() lacked parent_id and a child handed back to its parent still counted as 報告あり (chip 3 vs inbox 4): read the feed like the head does
       this.watchApprovals(cx);
@@ -241,6 +246,7 @@ class AgentHud extends View {
   }
 
   render(cx) {
+    mzTheme(); // (2026-12-10 the MOSSES colours of the chosen theme, before anything is drawn)
     const role = props()?.role ?? "board";
     if (role === "terminal-window-head") return terminalWindowHead();
     if (role === "terminal-window-grip") return terminalWindowGrip();
@@ -376,13 +382,13 @@ class AgentHud extends View {
       props: { role: "state-list", state: st.key, people: xs.map((a) => ({ id: a.id, status: a.status, name: a.name || a.address || "", room: a.space || ROOM[a.source]?.title || "", since: a.since })) } });
   }
 
-  // 2026-11-19 the header's "설정": a small menu under the button (layout: office / guild hall, and the App's own settings). Pressed again = closes.
+  // 2026-11-19 the header's "설정": a small menu under the button (layout: MOSSES / guild hall, and the App's own settings). Pressed again = closes.
   openSettingsMenu() {
     if (shared("hansol.pops")?.settings) { this.popClose("settings"); return; }
     const win = shared("hansol.win"), b = this.setBox, w = SETTINGS_MENU.w;
     this.setBox = null;
     const x = b ? b.x + b.width - w : (win?.w ?? 1920) - w - 8, y = b ? b.y + b.height + 6 : 64;
-    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: SETTINGS_MENU.h, at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
+    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: settingsMenuH(), at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
   }
 
   // Popup body (role "settings-menu").
@@ -396,12 +402,32 @@ class AgentHud extends View {
     return v_flex().id("settings-menu").size_full().p(8).gap(2).bg(P.paper)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .child(div().flex_none().h(25).px(10).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child("레이아웃"))
-      .child(row("layout-guild", "모험가 길드 회관 (기본)", null, cur === GUILD, () => this.setLayout(GUILD)))
-      .child(row("layout-meadow", "꽃마을 광장", null, cur === MEADOW, () => this.setLayout(MEADOW)))
-      .child(row("layout-office", "오피스", null, cur === "office", () => this.setLayout("office")))
-      .child(row("layout-mosses", "모세스", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
+      .child(row("layout-mosses", "모세스 (기본)", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
+      .child(row("layout-guild", "모험가 길드 회관", null, cur === GUILD, () => this.setLayout(GUILD)))
       .child(div().flex_none().h(1).my(4).bg(P.line))
-      .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")));
+      .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")))
+      .when(isMz(), (el) => el.child(div().flex_none().h(1).my(4).bg(P.line))
+        .child(div().flex_none().h(25).px(10).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child("색상 테마"))
+        .children(THEMES.map((t) => { const on = (shared("hansol.mzTheme") ?? "neon") === t.key, sw = (c) => div().flex_none().w(10).h(10).rounded(5).bg(c);
+          return h_flex().id(`theme-${t.key}`).w_full().flex_none().h(SETTINGS_MENU.theme).px(10).gap(10).items_center().rounded(RAD(8)).cursor_pointer() // (stays open: try one, then another)
+            .hover((s) => s.bg(P.raised)).on_click((_e, cx) => { this.setTheme(t.key); cx.notify(); })
+            .child(div().flex_none().w(16).child(on ? icon("check", 16, P.blue) : div()))
+            .child(h_flex().flex_none().gap(3).child(sw(t.neon)).child(sw(t.work)))
+            .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(UI.text.small).font_weight(on ? 700 : 400).text_color(P.ink).child(t.label))
+              .child(div().truncate().text_size(10.5).text_color(P.muted).child(t.sub))); })));
+  }
+
+  // 2026-12-10 a MOSSES colour theme: the mod's colours (shared "hansol.mzTheme", mz-ui.js mzTheme) and the terminals' (the layout's theme
+  // themes/<term>.json + its colours, layout.set). The other hansol layouts keep their colours; the terminals' theme is the layout's, so it shows there too.
+  setTheme(key) {
+    const t = THEMES.find((x) => x.key === key) ?? THEMES[0];
+    setShared("hansol.mzTheme", t.key);
+    try {
+      const lay = layout();
+      if (!lay || typeof lay !== "object" || lay.theme === t.term) return;
+      const tc = (c) => toneOf(c, t), colors = { ...(lay.colors ?? {}), background: tc("#0a1323"), foreground: tc("#e8f0fa"), border: tc("#22364f"), accent: t.neon };
+      run("layout.set", { layout: { ...lay, theme: t.term, background: tc("#050914"), colors } });
+    } catch (e) { notify({ title: "터미널 색 적용 안 됨", body: String(e?.message ?? e).slice(0, 160) }); }
   }
 
   // Popup body (role "state-list"): one row per person (state mark, name, room, how long in this state); a row picks that person and closes.
@@ -411,7 +437,8 @@ class AgentHud extends View {
     const groups = new Map();
     for (const a of people) { const key = a.room || "기타"; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(a); }
     const rows = grouped ? [...groups].flatMap(([name, members]) => [{ heading: name }, ...members]) : people;
-    return v_flex().id("state-list").size_full().p(CHIP_LIST.pad).gap(0).bg(P.paper).overflow_y_scrollbar()
+    const mz = isMz(), first = mz && !this.slShown; this.slShown = true;
+    const el = v_flex().id("state-list").size_full().p(CHIP_LIST.pad).gap(0).when(!mz, (e) => e.bg(P.paper)).overflow_y_scrollbar()
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(p.overlay); cx.stop_propagation(); } })
       .children(rows.map((a) => a.heading ? div().flex_none().h(25).px(8).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child(a.heading) : h_flex().id(`sl-${a.id}`).w_full().flex_none().h(CHIP_LIST.row).px(8).gap(8).items_center().rounded(RAD(8)).cursor_pointer()
         .hover((s) => s.bg(st?.wash ?? P.raised))
@@ -421,6 +448,9 @@ class AgentHud extends View {
           .child(div().truncate().text_size(UI.text.body).font_weight(700).text_color(P.ink).child(clipName(a.name, NAME_EM_FULL)))
           .when(!!a.room && !grouped, (el) => el.child(div().truncate().text_size(UI.text.small).text_color(P.muted).child(a.room))))
         .child(div().flex_none().text_size(UI.text.small).font_weight(700).text_color(st?.color ?? P.muted).child(a.since ? ago(a.since) : ""))));
+    if (!mz) return el;
+    const h = Math.min((shared("hansol.win")?.h ?? 900) - 80, chipListHeight(people.length) + (grouped ? groups.size * 25 : 0)); // (the popup's height, as pressChip opens it)
+    return appear("state-list-ap", CHIP_LIST.w, h, first, el, { fill: tn("#0a1323f2"), ms: 600 }); // (mz-ui.js appear)
   }
 
   // Office / Board in one layout: sets shared "hansol.view" ("office" is the default).

@@ -4,7 +4,8 @@ import { agents, panes, spaces, closeOverlay, openOverlay, props, shared, setSha
 import { P, STATE, SHELL_STATE, blockedText } from "./common.js";
 import { answerOnce, answerLocked, KEY_NOT_SENT } from "./approve.js";
 import { icon as svgIcon } from "./icons.js";
-import { NEON, LINE, RULE, R_OUT, WORK, WIN_HEAD, WIN_HEAD_SEL, cutTag, cutIconButton } from "./mz-ui.js";
+import { NEON, LINE, RULE, R_OUT, WORK, WIN_HEAD, WIN_HEAD_SEL, cutTag, cutIconButton, tn } from "./mz-ui.js";
+import { inlineRename, renameState } from "./ui.js";
 
 // 2026-11-26 the MOSSES layout (mosses.js): the window's head and grip take its look (the MOSSES palette of common.js, 4 px corners),
 // and a waiting question is answered from the head (approve / deny), so the floor needs no second window for it.
@@ -32,9 +33,19 @@ const isActive = (address) => { if (!address) return false; windowTerminals.add(
 // (MOSSES) the window draws its own frame (frame "none": Herdr's rounded frame clipped a straight outline and showed a second, grey line), rounded as
 // every container: the line runs along the head's top and sides, the side strips and the grip's sides and bottom. Selected = the neon line and the
 // neon fill, as a selected button; the others: the resting line. Other layouts keep Herdr's frame; the selected window gets neon bars inside it.
-const HEAD_BG = WIN_HEAD, HEAD_SEL = WIN_HEAD_SEL; // (2026-11-27: the head a step above the terminal's background, not a bright band over it)
-const SEL_LINE = NEON + "b3"; // the selected window's line: 70% neon (four long sides read brighter than a button's)
-const edgeColour = (address) => (isActive(address) ? SEL_LINE : isMosses() ? LINE : null);
+// The head a step above the terminal's background (WIN_HEAD, selected: WIN_HEAD_SEL), not a bright band over it (2026-11-27).
+// The selected window's line: 70% neon (four long sides read brighter than a button's). Read when drawn: the colour theme can change (2026-12-10).
+const selLine = () => NEON + "b3";
+// 2026-12-10 the window's own title: a double-click on the head renames it in place (Enter / ✓ keeps it, Esc / × leaves it; empty = the automatic title again).
+// Kept per terminal in shared "hansol.termTitles" { address: title } (kept across restarts). Only this window's head shows it: the floor and the lists keep their names.
+let renaming = null; // { address, state } while a head shows the input
+const termTitle = (address) => String(shared("hansol.termTitles")?.[address] ?? "").trim();
+const saveTitle = (address, cx) => { const v = String(renaming?.state?.value() ?? "").trim(), all = { ...(shared("hansol.termTitles") ?? {}) };
+  if (v) all[address] = v; else delete all[address];
+  setShared("hansol.termTitles", all); renaming = null; cx.notify(); };
+const renameBox = (address) => div().flex_1().min_w(0).on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // (a press in the input must not drag the window)
+  .child(inlineRename("terminal-rename", renaming.state, (cx) => saveTitle(address, cx), (cx) => { renaming = null; cx.notify(); }, 14));
+const edgeColour = (address) => (isActive(address) ? selLine() : isMosses() ? LINE : null);
 const outline = (el, address, end) => { const c = edgeColour(address); if (!c) return el;
   if (isMosses()) return el.border_color(c).border_l(1).border_r(1).when(end === "top", (e) => e.border_t(1).rounded_t(R_OUT)).when(end === "bottom", (e) => e.border_b(1).rounded_b(R_OUT));
   return el.child(div().absolute().left(0).right(0).h(EDGE_W).bg(c).when(end === "top", (e) => e.top(0)).when(end === "bottom", (e) => e.bottom(0)))
@@ -111,13 +122,13 @@ export function terminalWindowHead() {
     .hover((s) => (mz ? s.bg(P.raised).border_color(P.blue + "88").text_color("#ffffff") : s.bg(T.hover))).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); fn(); }).child(label);
   // the head's actions are icons (2026-11-27: arrange, save the size, close; chat when on). Drawn (paths): a 2 x 2 grid, a window with a pin, a cross
-  const INK = "#a9c4e4", pp = (b, colour) => globalThis.window.paint_path(b.build(), colour).absolute().left(0).top(0).w(30).h(26);
+  const INK = tn("#a9c4e4"), pp = (b, colour) => globalThis.window.paint_path(b.build(), colour).absolute().left(0).top(0).w(30).h(26);
   const box = (x, y, w, h) => [[7 + x, 6.5 + y], [7 + x + w, 6.5 + y], [7 + x + w, 6.5 + y + h], [7 + x, 6.5 + y + h]];
   const icon = (kind) => { const el = div().relative().w(30).h(26);
     if (kind === "save") return el.child(pp(PathBuilder.stroke(1).add_polygon(box(0, 0, 16, 13), true).add_polygon([[7 + 16, 6.5 + 13], [7 + 11, 6.5 + 13]], false), INK)).child(pp(PathBuilder.fill().add_polygon(box(0, 0, 16, 3), true).add_polygon(box(11, 8, 5, 5), true), INK));
     if (kind === "grid") return el.child(pp(PathBuilder.stroke(1).add_polygon(box(0, 0, 7, 5.5), true).add_polygon(box(9, 0, 7, 5.5), true).add_polygon(box(0, 7.5, 7, 5.5), true).add_polygon(box(9, 7.5, 7, 5.5), true), INK));
     return el.child(pp(PathBuilder.stroke(1.4).add_polygon([[10, 8], [20, 18]], false).add_polygon([[20, 8], [10, 18]], false), kind === "close" ? "#f0a0ac" : INK)); };
-  const sep = () => div().flex_none().w(1).h(16).bg("#8fb4d82e");
+  const sep = () => div().flex_none().w(1).h(16).bg(tn("#8fb4d82e"));
   const activity = (shared("hansol.activities") ?? {})[address] ?? {};
   const agent = agents().find((a) => a.address === address);
   const pane = panes().find((item) => item.terminal === address);
@@ -125,6 +136,10 @@ export function terminalWindowHead() {
   const state = agent ? STATE[agent.status] : (pane ? SHELL_STATE : null);
   // (MOSSES) a waiting question: approve / deny here, the same keys the approval card presses
   const ask = mz && agent?.status === "blocked", busy = answerLocked(shared("hansol.mzAnswered")?.[address]);
+  // The title: a waiting question first, then the person's own title (double-click), then the work, then who (MOSSES); the rest goes to the second line.
+  const task = String(activity.full ?? activity.label ?? "").trim(), who = String(p.name || address), custom = termTitle(address);
+  const ask1 = agent?.status === "blocked" && agent.blocked_msg ? String(blockedText(agent)) : "", autoTitle = mz ? task || who : who;
+  const head1 = ask1 || custom || task || who, extra = [ask1 && custom ? custom : "", (ask1 || custom) && task ? task : "", who === head1 ? "" : who];
   // (MOSSES) the floor's button shape: the four corners cut (a path)
   const cutPts = [[10, 0.5], [57.5, 0.5], [57.5, 16], [48, 25.5], [0.5, 25.5], [0.5, 10]], shape = (b, colour) => globalThis.window.paint_path(b.add_polygon(cutPts, true).build(), colour).absolute().left(0).top(0).w(58).h(26);
   const answer = (id, label, want, bg, line, ink) => div().id(id).relative().flex_none().w(58).h(26).flex().items_center().justify_center()
@@ -142,18 +157,19 @@ export function terminalWindowHead() {
       });
       cx.notify();
     }).child(div().relative().child(label));
-  return outline(h_flex().id("terminal-window-head").relative().on_mouse_down("left", () => selectWindow(address)).size_full().px(mz ? 14 : 12).gap(6).items_center().bg(mz ? (isActive(address) ? HEAD_SEL : HEAD_BG) : T.paper)
+  return outline(h_flex().id("terminal-window-head").relative().on_mouse_down("left", () => selectWindow(address)).size_full().px(mz ? 14 : 12).gap(6).items_center().bg(mz ? (isActive(address) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
     .when(!mz, (el) => el.border_b(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).bottom(0).h(1).bg(RULE)))
-    .tooltip("제목 표시줄을 끌어 창 이동")
-    .when(mz, (el) => { const task = String(activity.full ?? activity.label ?? "").trim(), who = String(p.name || address), tab = shared("hansol.mzUnits")?.[address]; // (MOSSES) the work first, then who and where: as the name plates on the floor
+    .tooltip("제목 표시줄을 끌어 창 이동 · 더블클릭: 제목 변경")
+    .on_click((e, cx) => { if (e.click_count >= 2 && renaming?.address !== address) { renaming = { address, state: renameState(termTitle(address) || autoTitle) }; cx.notify(); } })
+    .when(mz, (el) => { const tab = shared("hansol.mzUnits")?.[address]; // (MOSSES) the work first, then who and where: as the name plates on the floor
       const sc = state?.color ?? P.blue, sl = state?.label ?? "터미널";
       return el.gap(12)
         .child(div().absolute().left(R_OUT).top(0).w(74).h(2).bg(sc)) // a stretch of the top line in the state's colour (clear of the rounded corner)
         .child(isActive(address) ? cutTag(sl, agent?.status === "working" ? WORK : sc, 22, undefined, true) : cutTag(sl, sc, 22)) // the selected window's state lit (working: the floor's bright teal)
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().truncate().text_size(14).font_weight(600).text_color(agent?.status === "blocked" ? "#ffd9a8" : "#f2f7fd").child((agent?.status === "blocked" && agent.blocked_msg ? String(blockedText(agent)) : "") || task || who))
-          .child(div().truncate().text_size(11).text_color(T.muted).child([task ? who : "", [workspace, tab].filter(Boolean).join(" / ")].filter(Boolean).join("   ·   ")))); })
-    .when(!mz, (el) => el.child(div().flex_none().max_w(180).truncate().text_size(14).font_weight(700).text_color(T.ink).child(String(p.name || address))))
+        .child(renaming?.address === address ? renameBox(address) : v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().text_size(14).font_weight(600).text_color(ask1 ? "#ffd9a8" : tn("#f2f7fd")).child(head1))
+          .child(div().truncate().text_size(11).text_color(T.muted).child([...extra, [workspace, tab].filter(Boolean).join(" / ")].filter(Boolean).join("   ·   ")))); })
+    .when(!mz, (el) => el.child(renaming?.address === address ? renameBox(address) : div().flex_none().max_w(180).truncate().text_size(14).font_weight(700).text_color(T.ink).child(termTitle(address) || String(p.name || address))))
     .when(!mz && !!workspace, (el) => el.child(div().flex_none().max_w(140).truncate().text_size(12).text_color(T.muted).tooltip(`작업공간: ${workspace}`).child(workspace)))
     .when(!mz && !!state, (el) => el.child(div().flex_none().text_size(12).font_weight(700).text_color(state.color).child(state.label)))
     .when(!mz && !!activity.model && !String(p.name || "").includes(activity.model), (el) => el.child(div().flex_none().text_size(12).text_color(T.muted).child(activity.model)))
@@ -182,14 +198,14 @@ export function terminalWindowGrip() {
   const T = look(), mz = isMosses();
   const info = () => { const address = String(p.address ?? ""), agent = agents().find((a) => a.address === address), pane = panes().find((item) => item.terminal === address); // (MOSSES) a status line: work space / tab, the model, the window's size
     const ws = agent?.space_name || spaces().find((item) => item.tabs.some((tab) => tab.id === pane?.tab))?.name, tab = shared("hansol.mzUnits")?.[address], model = (shared("hansol.activities") ?? {})[address]?.model;
-    const cell = (text, colour) => div().flex_none().whitespace_nowrap().text_size(10.5).text_color(colour ?? T.muted).child(String(text)), dot = () => div().flex_none().w(2).h(2).rounded(1).bg("#8fb4d866");
+    const cell = (text, colour) => div().flex_none().whitespace_nowrap().text_size(10.5).text_color(colour ?? T.muted).child(String(text)), dot = () => div().flex_none().w(2).h(2).rounded(1).bg(tn("#8fb4d866"));
     const parts = [[ws, tab].filter(Boolean).join(" / "), model].filter(Boolean);
     return h_flex().flex_1().min_w(0).h_full().pl(14).gap(9).items_center().overflow_hidden()
       .child(div().flex_none().w(5).h(5).rounded(3).bg((agent ? STATE[agent.status]?.color : null) ?? P.blue))
-      .children(parts.flatMap((x, k) => (k ? [dot(), cell(x)] : [cell(x, "#cfe0f3")])))
+      .children(parts.flatMap((x, k) => (k ? [dot(), cell(x)] : [cell(x, tn("#cfe0f3"))])))
       .child(div().flex_1()); };
   const lines = () => globalThis.window.paint_path(PathBuilder.stroke(1.2).add_polygon([[22, 8], [8, 22]], false).add_polygon([[22, 13], [13, 22]], false).add_polygon([[22, 18], [18, 22]], false).build(), P.blue + "b0").absolute().left(0).top(0).w(26).h(26);
-  return outline(h_flex().id("terminal-window-grip").relative().on_mouse_down("left", () => selectWindow(String(p.address ?? ""))).size_full().justify_end().items_center().bg(mz ? (isActive(String(p.address ?? "")) ? HEAD_SEL : HEAD_BG) : T.paper)
+  return outline(h_flex().id("terminal-window-grip").relative().on_mouse_down("left", () => selectWindow(String(p.address ?? ""))).size_full().justify_end().items_center().bg(mz ? (isActive(String(p.address ?? "")) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
     .when(!mz, (el) => el.border_t(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).top(0).h(1).bg(RULE)))
     .when(mz, (el) => el.child(info()))
     .child(div().id("terminal-resize").relative().w(mz ? 26 : 36).h_full().cursor_nwse_resize().text_color(T.muted).text_size(11)

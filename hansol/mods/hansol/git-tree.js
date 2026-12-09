@@ -7,7 +7,7 @@ import { closeOverlay, exec, notify, openOverlay, panes, props, settings, setSha
 import { P } from "./common.js";
 import { icon } from "./icons.js";
 import { iconBtn } from "./ui.js";
-import { NEON, LINE, RULE, R_OUT, WIN_BG, WIN_HEAD, cutRow, cutIconButton, isMz } from "./mz-ui.js";
+import { NEON, LINE, RULE, R_OUT, WIN_BG, WIN_HEAD, cutRow, cutIconButton, isMz, tn } from "./mz-ui.js";
 import { spaceForIsland } from "./actions.js";
 import { LOG_N, fetchArgs, netReason, parseRemotes, remotesArgs, pullArgs, upstreamArgs, syncArgs, parseSync, ago, currentBranch, diffArgs, diffRows, fileArgs, folderKey, joinFiles, laneColor, layoutLanes, logArgs, parseLog, parseShow, rootArgs, showArgs, spaceFolder, stamp } from "./git-rules.js";
 
@@ -238,7 +238,7 @@ export class GitPart {
   }
   gitTextBtn(id, label, tip, fn, warn = false) {
     if (isMz()) return cutRow(h_flex().id(id).flex_none().items_center().cursor_pointer().tooltip(tip).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }),
-      28, 8, warn ? C.tag + "22" : "#0a132399", warn ? C.tag + "aa" : LINE, div().px(4).flex().items_center().text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).hover((s) => s.text_color("#ffffff")).child(label));
+      28, 8, warn ? C.tag + "22" : tn("#0a132399"), warn ? C.tag + "aa" : LINE, div().px(4).flex().items_center().text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).hover((s) => s.text_color("#ffffff")).child(label));
     return div().id(id).flex_none().h(30).px(10).flex().items_center().rounded(6).border(1).border_color(warn ? C.tag : C.line).bg(warn ? "#493a24" : P.white)
       .text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).cursor_pointer().tooltip(tip).hover((s) => s.bg(P.press))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }).child(label);

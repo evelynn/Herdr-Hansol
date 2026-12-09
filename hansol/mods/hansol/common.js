@@ -3,6 +3,7 @@ import { div, svg, image } from "gpui-kit";
 import { shared } from "herdr";
 import { answeredNow } from "./approve.js";
 import { shellWaiting } from "./ui-rules.js";
+import { MZ_PAL } from "./mz-ui.js";
 
 // ★25-1: the box of a right-hand overlay (the terminal window / the side panel), from the window's real size:
 // the right edge is 8px inside the window, the width at most 40% of the window.
@@ -97,7 +98,7 @@ export const REFRESH_MS = 4000;
 // window all take it at once (every part reads P.<name> when it draws).
 const PALETTES = {
   base: { ink: "#e7edf6", muted: "#aebed2", line: "#3b4b60", bg: "#151e2e", white: "#202c3e", paper: "#1b2637", blue: "#71b2ff", hover: "#253449", raised: "#2b3b50", press: "#314259", select: "#243d5d", solid: "#1e6fe0" },
-  mosses: { ink: "#e8f0fa", muted: "#8fa4bf", line: "#22364f", bg: "#060b16", white: "#132036", paper: "#0a1323", blue: "#56d3ea", hover: "#14233a", raised: "#182b46", press: "#1e3554", select: "#123a4c", solid: "#1a8ba4" },
+  mosses: MZ_PAL, // (mz-ui.js: the MOSSES set in the chosen colour theme)
 };
 const palette = () => { let v; try { v = shared("hansol.layout"); } catch {} return v === "mosses" || v === "terminal" ? PALETTES.mosses : PALETTES.base; };
 // The corner radius follows the layout too: the MOSSES console has one radius (4) for every plate, button and popup.

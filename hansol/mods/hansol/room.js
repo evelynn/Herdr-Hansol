@@ -11,7 +11,7 @@ import { gitPushYes } from "./git-work.js";
 import { closeRoom, closeRoomQuestion, endShell, findAgent, folderLabel, newRoom, newRoomHeight, normFolder, parseCommand, recentFolders, roomOps, runAgentOps, runMovePlan, spaceForIsland, stopAgent, stopQuestion } from "./actions.js";
 
 export const OP_ERROR_MS = 8000; // ★104 U12
-export const REVIEW_COMMANDS =["select", "detail", "plate", "stop", "launch", "panel", "panel-row", "panel-menu", "inbox", "chip", "room-new", "space-menu", "settings", "layout", "git", "gitdo", "gitfor", "mosses"];
+export const REVIEW_COMMANDS =["select", "detail", "plate", "stop", "launch", "panel", "panel-row", "panel-menu", "inbox", "chip", "room-new", "space-menu", "settings", "layout", "git", "gitdo", "gitfor", "mosses", "theme", "termtitle"];
 
 export class RoomPart {
   // ★61-1 review pictures without clicks: herdr-app do hansol.<command>[:<target>] (or the target in <appHome>/hansol-aim.json).
@@ -39,7 +39,9 @@ export class RoomPart {
     else if (name === "space-menu") { if (arg) setShared("hansol.panel", { open: true, spaceMenu: arg, at: Date.now() }); } // 5th X5: a heading's ⋯ menu; panel.js (office-fix-left5) reads `spaceMenu`
     else if (name === "settings") this.openSettingsMenu(); // 2026-11-19 the header's 설정 menu (main.js)
     else if (name === "mosses") setShared("hansol.mosses", { cmd: arg || "cluster", at: Date.now() }); // 2026-11-26 the MOSSES screens for the review pictures: boot | peek[:off] | lock:<n> | open:<n> | enter:<n> | fx | stat (mosses.js)
-    else if (name === "layout") { if (arg) this.setLayout(arg); } // layout:office / layout:guild-dark, as the menu's rows
+    else if (name === "layout") { if (arg) this.setLayout(arg); } // layout:mosses / layout:guild-dark, as the menu's rows
+    else if (name === "theme") { if (arg) this.setTheme(arg); } // 2026-12-10 theme:<neon|cyber|synth|toxic|blue>, as the 설정 menu's 색상 테마 rows (main.js)
+    else if (name === "termtitle") { const [t, ...rest] = String(arg ?? "").split("="), all = { ...(shared("hansol.termTitles") ?? {}) }; if (t) { if (rest.join("=")) all[t] = rest.join("="); else delete all[t]; setShared("hansol.termTitles", all); } } // termtitle:<terminal>=<title> (empty: automatic), as a rename on the window's head
     else if (name === "git") { if (arg) await this.gitCommand(arg); }
     else if (name === "gitfor") { const t = String(arg ?? ""), m = list.filter((a) => String(a.island_title ?? a.space ?? "") === t); this.gitOpenFor(m, t, { spawn: (f) => f() }); } // the MOSSES GIT buttons' call, for a system by its title
     else if (name === "gitdo") { if (arg) setShared("hansol.gitDo", { cmd: arg, at: Date.now() }); } // 2026-11-27 in the open Git window, as its buttons: pane:<x> | stage-all | toggle:<path> | diff:<path> | commit:<msg> | push | push-yes | switch:<name> (git-work.js) // 2026-11-21 git:<space>[@<hash>[@<path>]] the Git windows (git-tree.js)

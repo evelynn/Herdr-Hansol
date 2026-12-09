@@ -1,7 +1,7 @@
 {
   "_help": "Copy to config.json (same folder) and keep only what you change. Every key is optional: without config.json the mod finds Python on PATH (Windows: pythonw, python, py; elsewhere python3, python), runs the scripts in py/, and reads the state file where the collector writes it. Keys starting with _help are notes and are ignored.",
 
-  "_help_paths": "Absolute paths of the programs; null = found by the mod. Set python when it is not on PATH (e.g. \"C:/Python312/pythonw.exe\"). collector / office_script: default <herdr-app>/mods/hansol/py/hansol-collector.py and hansol-office.py. state_dir / state: where the collector writes state.json (default %LOCALAPPDATA%/hansol; set them together with the collector's --out only if you move it).",
+  "_help_paths": "Absolute paths of the programs; null = found by the mod. Set python when it is not on PATH (e.g. \"C:/Python312/pythonw.exe\"). collector / office_script: default <herdr-app>/mods/hansol/py/hansol-collector.py and hansol-guild.py. state_dir / state: where the collector writes state.json (default %LOCALAPPDATA%/hansol; set them together with the collector's --out only if you move it).",
   "python": null,
   "collector": null,
   "office_script": null,

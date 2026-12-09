@@ -5,14 +5,44 @@
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared } from "herdr";
+import { THEMES, toneOf } from "./mosses-model.js";
+export { THEMES };
 
-export const NEON = "#56d3ea", NEON_FILL = NEON + "1c", LINE = "#8fb4d84d", RULE = "#8fb4d833", R_OUT = 10, R_IN = 6;
+export const R_OUT = 10, R_IN = 6;
 // A window: its body (the terminal's background too: layouts/hansol.json colors.background) is the panels' colour, its head and foot a step above;
-// a selected window's head and foot carry a 6% neon fill.
-export const WORK = "#3ee6d2"; // working, lit (STATE.working.color is a dark teal: too dim on the dark plates)
-export const WIN_BG = "#0a1323", WIN_HEAD = "#0c182b", WIN_HEAD_SEL = "#102336";
+// a selected window's head and foot carry a 6% neon fill. WORK: working, lit (STATE.working.color is a dark teal: too dim on the dark plates).
+// 2026-12-10 colour themes: these follow the chosen theme (mzTheme), so they are `let`: importers read the current value.
+export let NEON, NEON_FILL, LINE, RULE, WORK, WIN_BG, WIN_HEAD, WIN_HEAD_SEL;
 const KO = "Malgun Gothic";
 export const isMz = () => { try { return ["mosses", "terminal"].includes(shared("hansol.layout")); } catch { return false; } };
+
+// The MOSSES palette of common.js P (the same object, refilled when the theme changes).
+const MZ_BASE = { ink: "#e8f0fa", muted: "#8fa4bf", line: "#22364f", bg: "#060b16", white: "#132036", paper: "#0a1323", blue: "#56d3ea", hover: "#14233a", raised: "#182b46", press: "#1e3554", select: "#123a4c", solid: "#1a8ba4" };
+export const MZ_PAL = { ...MZ_BASE };
+let TH = null, TONED = new Map();
+// The theme now in use: read on every draw (main.js render, mosses.js timed); the colours above are reset only when it changes. Outside MOSSES: the default.
+export const mzTheme = () => {
+  let key = "neon"; try { if (isMz()) key = shared("hansol.mzTheme") ?? "neon"; } catch {}
+  if (TH?.key === key) return TH;
+  const t = THEMES.find((x) => x.key === key) ?? THEMES[0];
+  TH = t; TONED = new Map();
+  NEON = t.neon; NEON_FILL = NEON + "1c"; WORK = t.work;
+  LINE = tn("#8fb4d84d"); RULE = tn("#8fb4d833"); WIN_BG = tn("#0a1323"); WIN_HEAD = tn("#0c182b"); WIN_HEAD_SEL = tn("#102336");
+  for (const k in MZ_BASE) MZ_PAL[k] = k === "blue" ? NEON : tn(MZ_BASE[k]);
+  return t;
+};
+// ---- Glass (2026-12-10): the plates over the backdrop. The window has no blur, so glass = a dark tinted fill thick enough to read text on
+// , a pale rim, and a sheen: a faint light band across the top with a bright 1 px edge.
+export const glassFill = (alpha) => tn("#0b1526") + (alpha ?? "d9"); // (the same in every theme: only the backdrop is quiet, the plates keep their colour)
+export const glassRim = () => tn("#cfe3ff") + "38";
+export const sheen = (r = R_OUT, h = 34) => div().absolute().left(0).top(0).w_full().h(h).rounded_t(r).bg("#ffffff08").border_t(1).border_color("#ffffff26");
+// el as a glass plate (corner r); o: { fill, rim, sheen (its height) }. The sheen is its first child: the content is drawn over it.
+export const glass = (el, r = R_OUT, o = {}) => el.relative().bg(o.fill ?? glassFill()).border(1).border_color(o.rim ?? glassRim()).rounded(r).child(sheen(r, o.sheen));
+// A colour darkened toward black (k: how much is left), "#rrggbb": the working card's fill from WORK, so it never takes the accent's hue.
+export const shade = (hex, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+// A colour of the MOSSES screens in the current theme (kept per theme: the floor asks for the same colours on every draw).
+export const tn = (hex) => { if (!TH?.tone) return hex; let v = TONED.get(hex); if (v === undefined) { v = toneOf(hex, TH); TONED.set(hex, v); } return v; };
+mzTheme();
 
 // A text's width estimate (CJK a full em, a space a third, others 0.6 em): fixed-size plates are cheaper than rows sized by their content.
 export const textW = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.6), 0);
@@ -27,6 +57,46 @@ export const cutPlate = (w, h, c, fill, line) => {
   const at = (e) => e.absolute().left(0).top(0).w(w).h(h);
   return div().relative().flex_none().w(w).h(h).child(at(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill)))
     .child(at(paint(shape(`cut-line|${w}|${h}|${c}`, () => PathBuilder.stroke(1).add_polygon(cutBox(w, h, c), true)), line)));
+};
+// ---- The appearing (2026-12-03): how a MOSSES panel comes in (a box with two corners cut, cutBox), about 1 s:
+// its lines are drawn one by one, straight (top, bottom, left, right), the outline flickers twice, lights up as neon with a surge of glow,
+// then its glass fills in and its content shows.
+// Transitions run only on a change: the first draw of an opening has every line at 0 and every layer clear, the next draws the end state
+// (each step waits its delay). So the caller must draw once more soon after the first (a busy floor, or a timer).
+// firstDraw(key, token): true on the first draw of one opening (token: what opened it, e.g. the open-state object; a new token is a new opening).
+const DRAWN = new Map();
+export const firstDraw = (key, token) => { if (DRAWN.get(key) === token) return false; if (DRAWN.size > 400) DRAWN.clear(); DRAWN.set(key, token); return true; };
+const cutLine = (w, h, c, colour, width, pad) => paint(shape(`cut-ol|${w}|${h}|${c}|${width}|${pad}`, () => PathBuilder.stroke(width).add_polygon(cutBox(w, h, c).map(([x, y]) => [x + pad, y + pad]), true)), colour)
+  .absolute().left(-pad).top(-pad).w(w + pad * 2).h(h + pad * 2);
+// A layer shown from `on` ms to `off` ms (off null: it stays); fade: how long it takes to go.
+const span = (id, w, h, first, on, off, el, fade = 16) => div().id(`${id}-off`).absolute().left(0).top(0).w(w).h(h).opacity(first || off == null ? 1 : 0).transition("opacity", { delay: off ?? 0, duration: fade, easing: "ease-out" })
+  .child(div().id(id).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", { delay: on, duration: 16, easing: "linear" }).child(el));
+// The lines cut one by one from t0 over ms, as by a blade: each a fast straight stroke (top, bottom: left to right; left, right: top to bottom)
+// whose white-hot cut runs past both ends and dies away, leaving the line. The cut corners come last.
+const SLASH = 16; // how far a cut runs past the box's corner
+const drawLines = (id, w, h, c, colour, first, t0, ms) => { const gap = ms / 4, d = Math.round(gap * 0.6), at = (k) => Math.round(t0 + k * gap), tr = (k) => ({ delay: at(k), duration: d, easing: "ease-in" });
+  const hot = (k, el) => span(`${id}-hot${k}`, w, h, first, at(k), at(k) + d + 40, el, 220); // the cut's glint: drawn with its line, then fading
+  const out = div().id(id).absolute().left(0).top(0).w(w).h(h);
+  [[c, 0, w - c, true], [0, h - 1, w - c, true], [0, c, h - c, false], [w - 1, 0, h - c, false]].forEach(([x, y, len, across], k) => {
+    const line = (key, e, l) => across ? e.left(x - l).top(y).h(1).w(first ? 0 : len + l * 2).transition("width", tr(k)) : e.left(x).top(y - l).w(1).h(first ? 0 : len + l * 2).transition("height", tr(k));
+    out.child(line(`${id}-${k}`, div().id(`${id}-${k}`).absolute().bg(colour), 0))
+      .child(hot(k, line(`${id}-hc${k}`, div().id(`${id}-hc${k}`).absolute().bg(tn("#f2feff")), SLASH))); });
+  return out.child(span(`${id}-c`, w, h, first, t0 + ms, null, cutLine(w, h, c, colour, 1, 0))); };
+// A panel (w x h) that appears in `ms` (as fractions of it): lines 0-0.36, flicker 0.43-0.53, neon from 0.57 (its surge fades 0.6-0.85),
+// glass 0.6-0.8, content 0.7-1. content: laid out from the panel's top left (null: the outline alone).
+// o: { c (the cut, 10), line (the neon colour, #rrggbb), fill (null: no glass), ms (1000) }.
+export const appear = (id, w, h, first, content, o = {}) => {
+  const { c = 10, line = NEON, fill = tn("#07111ffa"), ms = 1000 } = o, t = (x) => Math.round(ms * x), fade = (from, to) => ({ delay: t(from), duration: t(to - from), easing: "ease-out" });
+  const neon = div().absolute().left(0).top(0).w(w).h(h).child(cutLine(w, h, c, line + "1c", 8, 6)).child(cutLine(w, h, c, line + "40", 4, 6)).child(cutLine(w, h, c, line, 1.2, 6));
+  return div().id(id).relative().flex_none().w(w).h(h)
+    .when(!!fill, (e) => e.child(div().id(`${id}-glass`).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", fade(0.6, 0.8))
+      .child(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill).absolute().left(0).top(0).w(w).h(h))))
+    .child(span(`${id}-draw`, w, h, first, 0, t(0.4), drawLines(`${id}-ln`, w, h, c, line + "cc", first, 0, t(0.36))))
+    .child(span(`${id}-f1`, w, h, first, t(0.43), t(0.47), cutLine(w, h, c, line + "99", 1, 0)))
+    .child(span(`${id}-f2`, w, h, first, t(0.5), t(0.53), cutLine(w, h, c, line, 1.2, 0)))
+    .child(span(`${id}-surge`, w, h, first, t(0.57), t(0.6), cutLine(w, h, c, line + "66", 12, 6), t(0.25)))
+    .child(span(`${id}-neon`, w, h, first, t(0.57), null, neon))
+    .when(!!content, (e) => e.child(div().id(`${id}-in`).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", fade(0.7, 1)).child(content)));
 };
 // The ends of a cut row: as wide as its content (a wedge each side, the middle a bordered strip).
 const wedge = (h, c, fill, line, right) => { const pts = () => right ? [[0, 0.5], [c - 0.5, 0.5], [c - 0.5, h - c], [0, h - 0.5]] : [[c, 0.5], [0.5, c], [0.5, h - 0.5], [c, h - 0.5]], at = (e) => e.absolute().left(0).top(0).w(c).h(h), key = `${right}|${h}|${c}`;
