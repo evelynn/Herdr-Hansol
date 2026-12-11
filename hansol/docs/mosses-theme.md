@@ -32,7 +32,7 @@
 | --- | --- |
 | 한솔 모드의 모든 화면(상단 띠, 목록, 팝업, 대화 창, 터미널 창 머리) | `mods/hansol/common.js`의 `P`. 레이아웃이 모세스면 모세스 색 묶음을 돌려줌 |
 | 상태색(승인 대기·작업 중·작업 보고·대기 중·셸) | `common.js`의 `STATE`. 모든 레이아웃이 같은 값 |
-| 터미널 글자색, 앱 기본 팝업·메뉴·창 틀 | `themes/mosses.json` + `layouts/hansol.json`의 `theme`·`colors` |
+| 터미널 글자색, 앱 기본 팝업·메뉴·창 틀 | `themes/mosses-*.json` + `layouts/hansol.json`의 `theme`·`colors` |
 
 - 기준: 컨셉 그림(짙은 남색 유리판 `#0a1323`, 청록 강조 `#56d3ea`, 옅은 얇은 선, 화면 앞의 큰 행성).
 - 모서리: `common.js`의 `RAD(n)`. 모세스에서는 판·팝업 8px 이하, 버튼 6px.
@@ -43,7 +43,7 @@
 
 ## 설치
 - `mods/hansol/` → `~/.config/herdr-app/mods/hansol/`
-- `themes/mosses.json` → `~/.config/herdr-app/themes/`
+- `themes/mosses-*.json` → `~/.config/herdr-app/themes/`
 - `layouts/hansol.json` → `~/.config/herdr-app/layouts/` (앱 색이 모든 한솔 레이아웃에 적용됨)
 
 ## 파일
@@ -239,28 +239,23 @@ MOSSES 레이아웃의 BOARD는 MOSSES 전용 화면(`mzBoardView`). 길드의 B
 - AGENT STATUS 판은 별도 화면(`MzStatus`). `hansol.mzBoard`가 바뀔 때만 그림(바닥 중단 4건이 모두 이 구간 `mz-inbox`였음).
 - 행성 뒤를 지나는 위성은 본체(약 30%)와 상태 고리(약 55%)만 반투명으로 그리고 누르는 영역은 유지(`MzMoons`·`MzOrbit`의 `back`). 분화구·회전 호·서브·셸 표식은 그리지 않음.
 
-## 색상 테마 (2026-12-10)
+## 색상 테마
 
 MOSSES 상단의 `Color`를 누르면 색상 아이콘이 한 줄로 나타난다. 아이콘에 마우스를 올리면 이름을 볼 수 있고, 선택한 색에는 체크 표시가 붙는다.
 
-| 테마 | 강조색 / 작업 중 | 배경 | 성격 |
+| 테마 | 강조색 | 화면 바탕 / 판 | 출처 |
 | --- | --- | --- | --- |
-| 네온 청록 (기본) | #56d3ea / #3ee6d2 | 남색 우주(space.jpg) | 원래 디자인 |
-| 사이버펑크 | #ff2a6d / #05d9e8 | 남보라 우주 | 사이버펑크 대표 조합(핑크 + 시안) |
-| 신스웨이브 | #ff4ff0 / #2de2e6 | 보라 우주 | 80년대 아웃런 조합 |
-| 톡식 라임 | #c6ff1a / #00d9ff | 짙은 청록 우주 | 가장 밝은 네온 |
-| 일렉트릭 블루 | #5a8dff / #3cf0ff | 짙은 파랑 우주 | 차분한 네온 |
-| Nuxt | #00dc82 / #7dd3fc | 저채도 우주 | 검정 바탕, 민트 강조, 얇은 회색 테두리 |
+| Nuxt (기본) | 민트 `#00dc82` | `#0a0a0a` / `#111111` | [Nuxt DESIGN.md](https://getdesign.md/nuxt/design-md) |
+| Linear | 인디고 `#828fff` | `#010102` / `#0f1011` | [Linear DESIGN.md](https://getdesign.md/linear.app/design-md) |
+| LangChain | 아이스 블루 `#7fc8ff` | `#030710` / `#0d1322` | [LangChain DESIGN.md](https://getdesign.md/langchain/design-md) |
+| Sentry | 라임 `#c2ef4e` | `#150f23` / `#1f1633` | [Sentry DESIGN.md](https://getdesign.md/sentry/design-md) |
+| Storybook | 핑크 `#ff4785` | `#020617` / `#0d1026` | [Storybook DESIGN.md](https://getdesign.md/storybook/design-md) |
+| Raycast | 백색 `#ffffff` | `#07080a` / `#0d0d0d` | [Raycast DESIGN.md](https://getdesign.md/raycast/design-md) |
 
-- 색 배합 기준(2026-12-10 재선정): 판 바탕 `#0b1526`에서 명암비 4.5:1 이상(최저 사이버펑크 5.0:1). 강조색끼리 색상각 30도 이상. 네온 주황·노랑은 승인 대기, 네온 보라는 셸 상태와 겹쳐 제외. 처음의 무늬 테마 6종(서킷, 글리치, 와이어프레임, 신스웨이브, 바이오, 베이퍼)은 배경이 화면을 가리고 색이 겹쳐 이 4종으로 교체.
-- **정하는 곳**: `mosses-model.js` `THEMES`(색, 그림, 움직임, 밝기)와 `toneOf`(색조 변환). 순수 함수라서 `tests/mz_theme.test.mjs`로 확인.
-- **색조 변환**: 화면 코드의 색은 `mz-ui.js` `tn("#...")`을 거침. 남색·청회색(색상 200~235도)은 테마 색상으로, 청록 강조(165~200도)는 테마 강조색으로 옮김. 상태색(승인 대기 주황, 작업 보고 초록, 셸 보라, 거절 분홍)은 그대로.
-- **바뀌는 값**: `mz-ui.js`의 `NEON`, `WORK`, `LINE`, `RULE`, `WIN_*`은 `export let`. `mzTheme()`이 그리기마다(`main.js` `render`, `mosses.js` `timed`) 공유 값 `hansol.mzTheme`을 읽고 바뀌었을 때만 다시 계산함. `common.js` `P`의 MOSSES 묶음도 같은 객체(`MZ_PAL`)를 다시 채움. 모듈 맨 위에서 색을 상수로 복사해 두면 테마가 안 바뀌므로 그리는 때에 읽어야 함.
-- **배경 그림**: `tools/mosses-themes.py`가 기본 우주 `mosses/space.jpg`의 색조만 테마 색으로 바꿔 `mosses/bg-<테마>.jpg`(1920×1200)를 만듦. 무늬·움직이는 층 없음(2026-12-10: 배경은 기본 우주처럼 은은하게, 판과 글자가 우선). 별 반짝임 주기 14~20초.
-- **판과 카드**: `mz-ui.js`의 `glass`·`glassFill`·`glassRim`·`sheen`. 기본 판은 반투명 바탕과 위쪽 반사광 띠를 쓴다. Nuxt는 `#111111` 바탕과 `#262626` 테두리를 쓰고 반사광 띠를 숨긴다.
-- **상태 색 구분**: 추가 테마의 작업 중 색은 승인 대기(주황)·작업 보고(초록)·셸(보라)과 색상각 30도 이상 차이(`tests/mz_theme.test.mjs`). Nuxt의 강조 민트와 작업 보고 초록은 밝기와 표시 위치로 구분한다. 작업 중 카드 바탕은 작업 중 색에서 만듦(`shade`).
-- **터미널 색**: 테마마다 `themes/mosses-<테마>.json`(기본은 `mosses.json`, `tools/mosses-terminal-themes.mjs`가 만듦). 테마를 고르면 `layout.set`으로 레이아웃의 `theme`, `background`, `colors`를 바꿈. 레이아웃 파일(`layouts/hansol.json`)에 저장되므로 길드 레이아웃의 터미널도 같은 색을 씀. ANSI 색은 바탕(0, 8번)만 바꾸고 나머지는 유지.
-- 점검 명령 `herdr-app do hansol.theme:nuxt`는 `Color`의 민트 아이콘을 누르는 것과 같다.
+- `mosses-model.js`의 `THEMES`에서 판, 글자, 테두리와 강조색을 정한다. `mz-ui.js`의 `tn()`이 원래의 남색·청회색을 선택한 테마의 색조로 옮긴다.
+- 강조색과 터미널 바탕의 명암비는 4.5:1 이상이다. 작업 중 표시의 색상각은 승인 대기(주황), 작업 보고(초록), 셸(보라)과 30도 이상 차이가 난다. `tests/mz_theme.test.mjs`가 두 기준을 확인한다.
+- `tools/mosses-themes.py`가 원본 우주 그림 `mosses/space.jpg`로 테마별 배경을 만든다. `tools/mosses-terminal-themes.mjs`는 공통 템플릿에서 여섯 터미널 팔레트를 생성한다.
+- 선택한 테마는 `hansol.mzTheme`에 저장되며, `layout.set`이 앱과 터미널의 색을 함께 바꾼다. 이전 테마가 저장된 레이아웃을 열면 Nuxt로 전환된다. `herdr-app do hansol.theme:nuxt`로도 선택할 수 있다.
 
 ## 터미널 창 제목 변경 (2026-12-10)
 

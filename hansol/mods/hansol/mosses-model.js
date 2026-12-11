@@ -269,20 +269,19 @@ export function pastWork(h, task, n) {
   return out;
 }
 
-// ---- Colour themes (2026-12-10, docs/mosses-theme.md "색상 테마"). The shapes stay; the accent, the tone of the navy plates and the backdrop change.
-// neon: the accent (lines, selection, icons); work: the lit "working" colour, kept apart from approval amber, report green and shell violet.
-// tone: [hue, saturation x] the navy / blue-grey colours are moved to
-// (null: the default, unchanged); bg: the backdrop, deep space in the theme's colours (tools/mosses-themes.py, 2026-12-10: space, not patterns);
-// lift: how much lighter grey-blue text and lines get (they sit over a busy picture); stars: how much of the star layers shows; dim: the backdrop's opacity (the picture must not cover the screen: about 0.06-0.08 at its 95th percentile,
-// as the default space.jpg 0.06, 2026-12-10; tools/mosses-themes.py); term: the terminal colours (themes/<term>.json).
+// Source colours for the dark surfaces, shared by the radar, panels and terminal themes.
+const darkSurfaces = ({ canvas, panel, raised, border, text, muted }) => ({
+  "#050914": canvas, "#060b16": canvas, "#070c18": canvas, "#04121a": canvas,
+  "#0a1323": panel, "#0b1526": panel, "#0b1628": panel, "#0c1628": panel,
+  "#0c182b": raised, "#101d33": raised, "#132036": raised, "#14233a": raised,
+  "#22364f": border, "#e8f0fa": text, "#8fa4bf": muted,
+});
+
+// neon: controls and selection; work: the separately labelled working state.
+// tone: [hue, saturation multiplier] for remaining navy/blue-grey colours; bg: the tone-matched star field.
 export const THEMES = [
-  { key: "neon", label: "네온 청록", neon: "#56d3ea", work: "#3ee6d2", tone: null, bg: "space.jpg", stars: 1, term: "mosses" },
-  { key: "cyber", label: "사이버펑크", neon: "#ff2a6d", work: "#05d9e8", tone: [245, 1.1], bg: "bg-cyber.jpg", stars: 1, lift: 0.08, term: "mosses-cyber" },
-  { key: "synth", label: "신스웨이브", neon: "#ff4ff0", work: "#2de2e6", tone: [285, 1.2], bg: "bg-synth.jpg", stars: 1, lift: 0.08, term: "mosses-synth" },
-  { key: "toxic", label: "톡식 라임", neon: "#c6ff1a", work: "#00d9ff", tone: [170, 0.9], bg: "bg-toxic.jpg", stars: 1, lift: 0.08, term: "mosses-toxic" },
-  { key: "blue", label: "일렉트릭 블루", neon: "#5a8dff", work: "#3cf0ff", tone: [225, 1.3], bg: "bg-blue.jpg", stars: 1, lift: 0.08, term: "mosses-blue" },
   {
-    key: "nuxt", label: "Nuxt", neon: "#00dc82", work: "#7dd3fc", tone: [0, 0], bg: "bg-nuxt.jpg", stars: 0.35, term: "mosses-nuxt", flat: true,
+    key: "nuxt", label: "Nuxt · 기본", neon: "#00dc82", work: "#7dd3fc", tone: [0, 0], bg: "bg-nuxt.jpg", stars: 0.35, term: "mosses-nuxt", flat: true,
     palette: {
       "#050914": "#0a0a0a", "#060b16": "#0a0a0a", "#070c18": "#0f0f0f",
       "#0a1323": "#111111", "#0b1526": "#111111", "#0b1628": "#111111",
@@ -293,7 +292,28 @@ export const THEMES = [
       "#5d718c": "#737373", "#8fa4bf": "#a1a1a1", "#e8f0fa": "#e5e5e5", "#f2f7fd": "#ffffff",
     },
   },
+  {
+    key: "linear", label: "Linear", neon: "#828fff", work: "#7dd3fc", tone: [235, 0.2], bg: "bg-linear.jpg", stars: 0.4, term: "mosses-linear", flat: true,
+    palette: darkSurfaces({ canvas: "#010102", panel: "#0f1011", raised: "#18191a", border: "#34343a", text: "#f7f8f8", muted: "#8a8f98" }),
+  },
+  {
+    key: "langchain", label: "LangChain", neon: "#7fc8ff", work: "#36d9da", tone: [217, 0.65], bg: "bg-langchain.jpg", stars: 0.55, term: "mosses-langchain", flat: true,
+    palette: darkSurfaces({ canvas: "#030710", panel: "#0d1322", raised: "#161f34", border: "#262c36", text: "#cce9ff", muted: "#9a9c9f" }),
+  },
+  {
+    key: "sentry", label: "Sentry", neon: "#c2ef4e", work: "#7dd3fc", tone: [267, 0.72], bg: "bg-sentry.jpg", stars: 0.48, term: "mosses-sentry", flat: true,
+    palette: darkSurfaces({ canvas: "#150f23", panel: "#1f1633", raised: "#29203e", border: "#362d59", text: "#ffffff", muted: "#bdb8c0" }),
+  },
+  {
+    key: "storybook", label: "Storybook", neon: "#ff4785", work: "#7dd3fc", tone: [232, 0.7], bg: "bg-storybook.jpg", stars: 0.5, term: "mosses-storybook", flat: true,
+    palette: darkSurfaces({ canvas: "#020617", panel: "#0d1026", raised: "#1e293b", border: "#252840", text: "#ffffff", muted: "#94a3b8" }),
+  },
+  {
+    key: "raycast", label: "Raycast", neon: "#ffffff", work: "#7dd3fc", tone: [0, 0], bg: "bg-raycast.jpg", stars: 0.3, term: "mosses-raycast", flat: true,
+    palette: darkSurfaces({ canvas: "#07080a", panel: "#0d0d0d", raised: "#121212", border: "#242728", text: "#f4f4f6", muted: "#9c9c9d" }),
+  },
 ];
+export const themeFor = (key) => THEMES.find((t) => t.key === key) ?? THEMES[0];
 // A colour moved into the theme's tone: navy / blue-grey (hue 200-235) to the theme's hue, cyan (165-200, saturated) to the accent's hue.
 // Other colours (the states' amber, rose, green, violet) stay. Pure: (hex "#rrggbb[aa]", theme) -> hex.
 export function toneOf(hex, t) {
@@ -307,11 +327,11 @@ export function toneOf(hex, t) {
   let H2, S2;
   let L2 = l;
   if (h >= 200 && h <= 235) { H2 = t.tone[0]; S2 = Math.min(1, s * t.tone[1]); if (s < 0.6 && l > 0.3 && l < 0.86) L2 = Math.min(0.93, l + (t.lift ?? 0)); } // lift: text and lines brighter over a patterned backdrop
-  else if (h >= 165 && h < 200 && s > 0.35) { H2 = hueOf(t.neon); S2 = s; }
+  else if (h >= 165 && h < 200 && s > 0.35) { const accentHue = hueOf(t.neon); H2 = accentHue ?? 0; S2 = accentHue === null ? 0 : s; }
   else return hex;
   const c = (1 - Math.abs(2 * L2 - 1)) * S2, x = c * (1 - Math.abs(((H2 / 60) % 2) - 1)), m = L2 - c / 2, k = Math.floor(H2 / 60) % 6;
   const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k];
   return "#" + rgb.map((v) => Math.round(Math.max(0, Math.min(1, v + m)) * 255).toString(16).padStart(2, "0")).join("") + hex.slice(7);
 }
 const hueOf = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);
-  if (!d) return 0; const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };
+  if (!d) return null; const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };

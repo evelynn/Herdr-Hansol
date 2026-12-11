@@ -14,8 +14,8 @@ import { RAD, STATES, STATE, SHELL_STATE, answeredView, LONG_IDLE_MS, ROOM, REFR
 import { ICON_DIR, icon } from "./icons.js";
 import { UI, LOGO_W, LOGO_H, LOGO_HEAD, CARET, showCaret, chipPeople, chipAction, chipListHeight, CHIP_LIST, clipName, NAME_EM_FULL } from "./ui-rules.js";
 import { OfficePart, GUILD, MOSSES } from "./office.js";
-import { isMz, appear, tn, mzTheme, THEMES } from "./mz-ui.js";
-import { toneOf } from "./mosses-model.js";
+import { isMz, appear, tn, mzTheme } from "./mz-ui.js";
+import { THEMES, themeFor, toneOf } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -33,6 +33,7 @@ import { RankPart } from "./rank.js";
 
 const SETTINGS_MENU = { w: 300, h: 192, row: 46 }; // heading + 3 rows + divider + padding
 const COLOR_MENU = { size: 30, gap: 6, pad: 8 };
+const RETIRED_TERMINAL_THEMES = new Set(["mosses", "mosses-cyber", "mosses-synth", "mosses-toxic", "mosses-blue"]);
 const FADE_MS = 0; // no fade: a fade from 0 shows the empty beige ground for ~100 ms (reviews 5); the switch is immediate
 
 class AgentHud extends View {
@@ -67,6 +68,7 @@ class AgentHud extends View {
     // "hansol.chat-next" (keys.json or herdr-app do): the conversation of whoever needs you first.
     // "hansol.demo": switch the made-up agents on / off (shared "hansol.demo").
     if (role === "band") cx.spawn(async () => {
+      if (RETIRED_TERMINAL_THEMES.has(layout()?.theme)) this.setTheme(shared("hansol.mzTheme"));
       for (;;) {
         const command = await nextCommand();
         if (await this.reviewCommand(command)) continue; // ★61-1 select / plate / stop / launch[:target] (room.js): review pictures without clicks
@@ -435,7 +437,7 @@ class AgentHud extends View {
   // 2026-12-10 a MOSSES colour theme: the mod's colours (shared "hansol.mzTheme", mz-ui.js mzTheme) and the terminals' (the layout's theme
   // themes/<term>.json + its colours, layout.set). The other hansol layouts keep their colours; the terminals' theme is the layout's, so it shows there too.
   setTheme(key) {
-    const t = THEMES.find((x) => x.key === key) ?? THEMES[0];
+    const t = themeFor(key);
     setShared("hansol.mzTheme", t.key);
     try {
       const lay = layout();

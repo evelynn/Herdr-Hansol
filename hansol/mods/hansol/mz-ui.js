@@ -5,8 +5,7 @@
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared } from "herdr";
-import { THEMES, toneOf } from "./mosses-model.js";
-export { THEMES };
+import { themeFor, toneOf } from "./mosses-model.js";
 
 export const R_OUT = 10, R_IN = 6;
 // A window: its body (the terminal's background too: layouts/hansol.json colors.background) is the panels' colour, its head and foot a step above;
@@ -22,9 +21,9 @@ export const MZ_PAL = { ...MZ_BASE };
 let TH = null, TONED = new Map();
 // The theme now in use: read on every draw (main.js render, mosses.js timed); the colours above are reset only when it changes. Outside MOSSES: the default.
 export const mzTheme = () => {
-  let key = "neon"; try { if (isMz()) key = shared("hansol.mzTheme") ?? "neon"; } catch {}
-  if (TH?.key === key) return TH;
-  const t = THEMES.find((x) => x.key === key) ?? THEMES[0];
+  let key; try { if (isMz()) key = shared("hansol.mzTheme"); } catch {}
+  const t = themeFor(key);
+  if (TH === t) return TH;
   TH = t; TONED = new Map();
   NEON = t.neon; NEON_FILL = NEON + "1c"; WORK = t.work;
   LINE = tn("#8fb4d84d"); RULE = tn("#8fb4d833"); WIN_BG = tn("#0a1323"); WIN_HEAD = tn("#0c182b"); WIN_HEAD_SEL = tn("#102336");

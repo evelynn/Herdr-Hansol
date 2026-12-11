@@ -2,15 +2,15 @@
   "id": "root",
   "type": "column",
   "titlebar": "none",
-  "theme": "mosses",
+  "theme": "mosses-nuxt",
   "ui_font": "Geist",
   "font_size": 13,
-  "background": "#050914",
+  "background": "#0a0a0a",
   "colors": {
-    "background": "#0a1323",
-    "foreground": "#e8f0fa",
-    "border": "#22364f",
-    "accent": "#56d3ea"
+    "background": "#111111",
+    "foreground": "#e5e5e5",
+    "border": "#262626",
+    "accent": "#00dc82"
   },
   "terminal_padding": [
     12,

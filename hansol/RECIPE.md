@@ -18,7 +18,7 @@ Claude Code는 세션 기록을 읽습니다. Codex는 터미널에서 확인한
 
 ## 파일과 설정
 
-`layouts/hansol.json`은 화면 구성을, `themes/mosses.json`은 이 화면의 색을 정의합니다. 설치할 때 둘 다 복사합니다. `mods/hansol/`에는 화면 코드, 데이터 수집기와 픽셀 아트가 있습니다. `mods/hansol/config.example.json`을 참고해 설치 폴더의 `config.json`에서 작업공간, 날씨, 색상 등을 설정할 수 있습니다.
+`layouts/hansol.json`은 화면 구성을, `themes/mosses-*.json`은 선택할 수 있는 다크 터미널 색을 정의합니다. 기본은 Nuxt이며, 설치할 때 테마 JSON을 모두 복사합니다. `mods/hansol/`에는 화면 코드, 데이터 수집기와 픽셀 아트가 있습니다. `mods/hansol/config.example.json`을 참고해 설치 폴더의 `config.json`에서 작업공간, 날씨, 색상 등을 설정할 수 있습니다.
 
 날씨가 활성화되면 Open-Meteo를 사용합니다. 날씨 조회를 끄려면 설정의 `office.weather.enabled`를 `false`로 지정합니다. 에이전트 상태와 대화 표시는 로컬 Herdr 세션과 기록을 읽습니다.
 

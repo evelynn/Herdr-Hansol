@@ -1,4 +1,4 @@
-# MOSSES colour themes: the backdrop of each theme (bg-<key>.jpg) = the default deep space (space.jpg, tools/mosses-assets.py) in the theme's colours.
+# MOSSES colour themes: tint the deep-space source (space.jpg, tools/mosses-assets.py) for each theme.
 # 2026-12-10: a space picture whose colours suit the theme, not a pattern (the backdrop must stay quiet behind the screen).
 #   python -X utf8 hansol/tools/mosses-themes.py        (keys and hues: mods/hansol/mosses-model.js THEMES)
 import os, sys
@@ -7,7 +7,14 @@ from PIL import Image
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods", "hansol", "mosses")
 # key: (hue of the nebula in degrees, saturation x, hue of the bright accent wisps)  -- the same hues as THEMES tone / neon
-THEMES = {"cyber": (245, 1.1, 341), "synth": (285, 1.25, 305), "toxic": (170, 1.0, 75), "blue": (225, 1.2, 200), "nuxt": (0, 0, 155)}
+THEMES = {
+    "nuxt": (0, 0, 155),
+    "linear": (235, 0.2, 234),
+    "langchain": (217, 0.65, 206),
+    "sentry": (267, 0.72, 77),
+    "storybook": (232, 0.7, 340),
+    "raycast": (0, 0.06, 0),
+}
 
 src = Image.open(os.path.join(OUT, "space.jpg")).convert("RGB")
 hsv = np.asarray(src.convert("HSV"), np.float32)

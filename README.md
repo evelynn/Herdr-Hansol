@@ -41,7 +41,7 @@ Cons:
 
 - Shows running agents, such as Claude Code and Codex, by workspace in MOSSES (default) or the guild hall.
 - Switch the layout from the **설정** (Settings) menu in the header.
-- In MOSSES, select **Color** in the header to choose one of six themes, including Nuxt. Hover over a swatch for its name.
+- In MOSSES, select **Color** in the header to choose a dark theme. Nuxt is the default, alongside Linear, LangChain, Sentry, Storybook and Raycast. Hover over a swatch for its name.
 - Shows the working, awaiting approval, reported and idle counts in the header.
 - Selecting an agent opens its terminal in a popup, with its workspace and status.
 - **에이전트 상세** (Agent details) at the bottom shows the conversation and tool runs.
