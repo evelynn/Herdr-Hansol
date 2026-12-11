@@ -41,6 +41,7 @@ Cons:
 
 - Shows running agents, such as Claude Code and Codex, by workspace in MOSSES (default) or the guild hall.
 - Switch the layout from the **설정** (Settings) menu in the header.
+- In MOSSES, select **Color** in the header to choose one of six themes, including Nuxt. Hover over a swatch for its name.
 - Shows the working, awaiting approval, reported and idle counts in the header.
 - Selecting an agent opens its terminal in a popup, with its workspace and status.
 - **에이전트 상세** (Agent details) at the bottom shows the conversation and tool runs.
@@ -57,7 +58,7 @@ Ask an agent in Herdr App:
 Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/evelynn/Herdr-Hansol/tree/main/hansol
 ```
 
-Also copy `hansol/themes/mosses.json` to `~/.config/herdr-app/themes/`. The layout uses this theme.
+Copy the JSON files from `hansol/themes/` to `~/.config/herdr-app/themes/` so all six terminal palettes are available from **Color**.
 
 After installing, select the layout. It opens in MOSSES:
 

@@ -454,9 +454,10 @@ export class MossesPart {
       .when(!!press, (el) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); press(); }));
     const chip = (st) => {
       const people = x.members(st.key), n = people.length, sel = picked === st.key && n > 0, hot = st.key === "blocked" && n > 0;
-      const dot = div().flex_none().w(7).h(7).rounded(4).bg(st.color), num = div().flex_none().text_size(13).font_family(MONO).font_weight(700).text_color(st.color).child(pad2(n));
-      return cutRow(h_flex().id(`pill-${st.key}`).flex_none().items_center(), 28, 9, sel ? st.color + "22" : tn("#0a132399"), sel ? st.color : hot ? st.color + "88" : tn("#8fb4d82e"),
-        h_flex().px(3).gap(7).items_center().tooltip(st.label).when(n > 0, (el) => el.hover((s) => s.bg(st.color + "22")))
+      const color = st.key === "working" ? WORK : st.color;
+      const dot = div().flex_none().w(7).h(7).rounded(4).bg(color), num = div().flex_none().text_size(13).font_family(MONO).font_weight(700).text_color(color).child(pad2(n));
+      return cutRow(h_flex().id(`pill-${st.key}`).flex_none().items_center(), 28, 9, sel ? color + "22" : tn("#0a132399"), sel ? color : hot ? color + "88" : tn("#8fb4d82e"),
+        h_flex().px(3).gap(7).items_center().tooltip(st.label).when(n > 0, (el) => el.hover((s) => s.bg(color + "22")))
           .child(hot ? dot.loop("opacity", { from: 0.35, to: 1, period: 700 }) : dot)
           .when(!x.narrow, (el) => el.child(div().flex_none().text_size(11).font_weight(600).text_color(n ? P.ink : P.muted).child(BAND_EN[st.key] ?? st.label)))
           .child(num).when(!!x.caret(n), (el) => el.child(div().text_size(10).text_color(P.muted).child(x.caret(n)))))
@@ -487,6 +488,11 @@ export class MossesPart {
           .on_click(() => { setShared("hansol.view.at", Date.now()); setShared("hansol.view", key); }), 20, 6, view === key ? NEON + "26" : "#00000000", "#00000000",
           div().px(5).flex().items_center().text_size(11.5).font_weight(600).text_color(view === key ? NEON : P.muted).hover((s) => s.text_color(tn("#ffffff"))).child(label));
         return el.child(cutRow(h_flex().flex_none().items_center(), 28, 9, tn("#0a132399"), tn("#8fb4d84d"), h_flex().gap(2).items_center().child(seg("office", "RADAR")).child(seg("board", "BOARD")))); })
+      .child(cutRow(h_flex().id("hansol-color").flex_none().items_center().cursor_pointer().tooltip(mzTheme().label), 28, 9, tn("#0a132399"), tn("#8fb4d84d"),
+        h_flex().px(3).gap(5).items_center().hover((s) => s.bg(NEON + "22"))
+          .child(div().flex_none().w(9).h(9).rounded(5).bg(NEON)).child(cap("Color", P.ink)))
+        .on_mouse_down("left", (e, cx) => { this.colorBox = e?.bounds ?? null; cx.stop_propagation(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openColorMenu(this.colorBox); this.colorBox = null; }))
       .child(iconTool("hansol-settings", "settings", "설정: 레이아웃 선택 · Herdr 앱 설정", NEON)
         .on_mouse_down("left", (e, cx) => { this.setBox = e?.bounds ?? null; cx.stop_propagation(); })
         .on_click(() => this.openSettingsMenu()));

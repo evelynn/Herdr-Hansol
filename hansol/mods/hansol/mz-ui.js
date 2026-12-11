@@ -33,9 +33,9 @@ export const mzTheme = () => {
 };
 // ---- Glass (2026-12-10): the plates over the backdrop. The window has no blur, so glass = a dark tinted fill thick enough to read text on
 // , a pale rim, and a sheen: a faint light band across the top with a bright 1 px edge.
-export const glassFill = (alpha) => tn("#0b1526") + (alpha ?? "d9"); // (the same in every theme: only the backdrop is quiet, the plates keep their colour)
-export const glassRim = () => tn("#cfe3ff") + "38";
-export const sheen = (r = R_OUT, h = 34) => div().absolute().left(0).top(0).w_full().h(h).rounded_t(r).bg("#ffffff08").border_t(1).border_color("#ffffff26");
+export const glassFill = (alpha) => tn("#0b1526") + (alpha ?? (TH?.flat ? "ff" : "d9"));
+export const glassRim = () => TH?.flat ? MZ_PAL.line : tn("#cfe3ff") + "38";
+export const sheen = (r = R_OUT, h = 34) => div().absolute().left(0).top(0).w_full().h(h).rounded_t(r).bg("#ffffff08").border_t(1).border_color("#ffffff26").when(TH?.flat === true, (el) => el.opacity(0));
 // el as a glass plate (corner r); o: { fill, rim, sheen (its height) }. The sheen is its first child: the content is drawn over it.
 export const glass = (el, r = R_OUT, o = {}) => el.relative().bg(o.fill ?? glassFill()).border(1).border_color(o.rim ?? glassRim()).rounded(r).child(sheen(r, o.sheen));
 // A colour darkened toward black (k: how much is left), "#rrggbb": the working card's fill from WORK, so it never takes the accent's hue.

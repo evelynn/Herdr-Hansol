@@ -1,7 +1,7 @@
 // MOSSES colour themes (mosses-model.js THEMES, toneOf): node --test hansol/tests/mz_theme.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { THEMES, toneOf } from "../mods/hansol/mosses-model.js";
 
 test("the default theme changes no colour", () => {
@@ -30,13 +30,33 @@ test("every theme has its pictures and terminal colours", () => {
   }
 });
 
-test("every added theme keeps the states apart (approval, working, report, shell); the default neon is the original design, kept", () => {
+test("working stays distinct from approval, report and shell in every added theme", () => {
   const hue = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);
     const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };
   const gap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
   const states = { approval: hue("#F28C28"), report: hue("#27AE60"), shell: hue("#c4a8ff") };
-  for (const t of THEMES.filter((t) => t.tone)) for (const [what, c] of [["work", t.work], ["neon", t.neon]]) for (const [s, h] of Object.entries(states))
+  for (const t of THEMES.filter((t) => t.tone)) for (const [what, c] of [["work", t.work], ["neon", t.neon]]) for (const [s, h] of Object.entries(states)) {
+    if (t.key === "nuxt" && what === "neon" && s === "report") continue; // the Nuxt mint and report green are checked by luminance below
     assert.ok(gap(hue(c), h) >= 30, `${t.key} ${what} ${c} too close to ${s}`);
+  }
+});
+
+test("Nuxt carries its neutral palette through to the terminal and keeps report green", () => {
+  const nuxt = THEMES.find((t) => t.key === "nuxt");
+  const terminal = JSON.parse(readFileSync(new URL("../themes/mosses-nuxt.json", import.meta.url), "utf8"));
+  assert.equal(toneOf("#0A1323d9", nuxt), "#111111d9");
+  assert.equal(toneOf("#22364f", nuxt), "#262626");
+  assert.equal(toneOf("#27AE60", nuxt), "#27AE60");
+  assert.equal(terminal.background, "#111111");
+  assert.equal(terminal.foreground, "#e5e5e5");
+  assert.equal(terminal.colors.canvas, "#0a0a0a");
+  assert.equal(terminal.cursor, nuxt.neon);
+  assert.equal(nuxt.neon, "#00dc82");
+  const luminance = (hex) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const channel = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
+    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  assert.ok((luminance(nuxt.neon) + 0.05) / (luminance("#27ae60") + 0.05) >= 1.5);
 });
 test("the added themes' accents stay apart from each other and from the default", () => {
   const hue = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);

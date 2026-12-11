@@ -31,9 +31,8 @@ import { GitPart } from "./git-tree.js";
 import { GitWorkPart } from "./git-work.js";
 import { RankPart } from "./rank.js";
 
-const SETTINGS_MENU = { w: 300, h: 192, row: 46, theme: 42 }; // 2026-11-19 the "설정" menu (heading 25 + 3 rows + a line + padding; 2026-12-03 two layouts)
-// 2026-12-10 + MOSSES colour themes: a line, a heading and one row (theme px) per theme
-const settingsMenuH = () => SETTINGS_MENU.h + (isMz() ? 9 + 2 + 25 + 2 + THEMES.length * (SETTINGS_MENU.theme + 2) + 8 : 0); // (each child + the 2 px gap; 8: slack)
+const SETTINGS_MENU = { w: 300, h: 192, row: 46 }; // heading + 3 rows + divider + padding
+const COLOR_MENU = { size: 30, gap: 6, pad: 8 };
 const FADE_MS = 0; // no fade: a fade from 0 shows the empty beige ground for ~100 ms (reviews 5); the switch is immediate
 
 class AgentHud extends View {
@@ -45,7 +44,7 @@ class AgentHud extends View {
     const role = props()?.role ?? "board";
     if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); if (isMz()) setShared("hansol.chatEnabled", { on: false }); } // (MOSSES: the cluster view, no answer lock left over; no chat tab, its header button is gone 2026-12-04)
     if (role === "state-list" && isMz()) cx.timer.after(40, (c) => c.notify()); // (MOSSES: a second draw, so the list appears)
-    if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list") return;
+    if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list" || role === "color-menu") return;
     if (role === "inbox") { // ★106 ② (detail.js). 13th B4: the inbox window read no collector state, so items() lacked parent_id and a child handed back to its parent still counted as 報告あり (chip 3 vs inbox 4): read the feed like the head does
       this.watchApprovals(cx);
       cx.spawn(async (cx2) => { try { await this.loadConfig(); if (await this.load()) cx2.notify(); } catch {} });
@@ -273,6 +272,7 @@ class AgentHud extends View {
     if (role === "room-new") return this.roomNewView();
     if (role === "state-list") return this.stateListView(); // ★103-2 (2nd)
     if (role === "settings-menu") return this.settingsMenuView(); // 2026-11-19 layout choice
+    if (role === "color-menu") return this.colorMenuView();
     this.syncMode(cx);
     const list = (() => { const raw = this.items(); try { return answeredView(raw, shared("hansol.apanswered")); } catch { return raw; } })(); // the band, the footer, the board and the floor count the same states (the floor applied this alone)
     if (role === "band") return this.band(list);
@@ -388,7 +388,7 @@ class AgentHud extends View {
     const win = shared("hansol.win"), b = this.setBox, w = SETTINGS_MENU.w;
     this.setBox = null;
     const x = b ? b.x + b.width - w : (win?.w ?? 1920) - w - 8, y = b ? b.y + b.height + 6 : 64;
-    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: settingsMenuH(), at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
+    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: SETTINGS_MENU.h, at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
   }
 
   // Popup body (role "settings-menu").
@@ -405,16 +405,31 @@ class AgentHud extends View {
       .child(row("layout-mosses", "모세스 (기본)", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
       .child(row("layout-guild", "모험가 길드 회관", null, cur === GUILD, () => this.setLayout(GUILD)))
       .child(div().flex_none().h(1).my(4).bg(P.line))
-      .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")))
-      .when(isMz(), (el) => el.child(div().flex_none().h(1).my(4).bg(P.line))
-        .child(div().flex_none().h(25).px(10).flex().items_center().text_size(UI.text.small).font_weight(700).text_color(P.muted).child("색상 테마"))
-        .children(THEMES.map((t) => { const on = (shared("hansol.mzTheme") ?? "neon") === t.key, sw = (c) => div().flex_none().w(10).h(10).rounded(5).bg(c);
-          return h_flex().id(`theme-${t.key}`).w_full().flex_none().h(SETTINGS_MENU.theme).px(10).gap(10).items_center().rounded(RAD(8)).cursor_pointer() // (stays open: try one, then another)
-            .hover((s) => s.bg(P.raised)).on_click((_e, cx) => { this.setTheme(t.key); cx.notify(); })
-            .child(div().flex_none().w(16).child(on ? icon("check", 16, P.blue) : div()))
-            .child(h_flex().flex_none().gap(3).child(sw(t.neon)).child(sw(t.work)))
-            .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(UI.text.small).font_weight(on ? 700 : 400).text_color(P.ink).child(t.label))
-              .child(div().truncate().text_size(10.5).text_color(P.muted).child(t.sub))); })));
+      .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")));
+  }
+
+  openColorMenu(bounds) {
+    if (shared("hansol.pops")?.color) { this.popClose("color"); return; }
+    const { size, gap, pad } = COLOR_MENU;
+    const width = 2 * pad + THEMES.length * size + (THEMES.length - 1) * gap;
+    const x = bounds ? bounds.x + bounds.width - width : (shared("hansol.win")?.w ?? 1920) - width - 8;
+    const y = bounds ? bounds.y + bounds.height + 6 : 64;
+    this.popOpen("color", "color", { mod: "hansol", kind: "popup", width, height: size + 2 * pad,
+      at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "color-menu" } });
+  }
+
+  colorMenuView() {
+    const current = mzTheme().key, { size, gap, pad } = COLOR_MENU;
+    return h_flex().id("color-menu").size_full().p(pad).gap(gap).items_center().bg(P.paper)
+      .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); } })
+      .children(THEMES.map((t) => {
+        const selected = t.key === current;
+        return div().id(`theme-${t.key}`).flex_none().w(size).h(size).flex().items_center().justify_center().rounded(6)
+          .border(1).border_color(selected ? t.neon : P.line).cursor_pointer().tooltip(t.label)
+          .hover((s) => s.bg(P.raised)).on_click((_e, cx) => { this.setTheme(t.key); cx.notify(); })
+          .child(div().w(16).h(16).rounded(8).bg(t.neon).flex().items_center().justify_center()
+            .when(selected, (el) => el.child(icon("check", 12, "#0a0a0a"))));
+      }));
   }
 
   // 2026-12-10 a MOSSES colour theme: the mod's colours (shared "hansol.mzTheme", mz-ui.js mzTheme) and the terminals' (the layout's theme

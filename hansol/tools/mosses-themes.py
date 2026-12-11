@@ -7,7 +7,7 @@ from PIL import Image
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods", "hansol", "mosses")
 # key: (hue of the nebula in degrees, saturation x, hue of the bright accent wisps)  -- the same hues as THEMES tone / neon
-THEMES = {"cyber": (245, 1.1, 341), "synth": (285, 1.25, 305), "toxic": (170, 1.0, 75), "blue": (225, 1.2, 200)}
+THEMES = {"cyber": (245, 1.1, 341), "synth": (285, 1.25, 305), "toxic": (170, 1.0, 75), "blue": (225, 1.2, 200), "nuxt": (0, 0, 155)}
 
 src = Image.open(os.path.join(OUT, "space.jpg")).convert("RGB")
 hsv = np.asarray(src.convert("HSV"), np.float32)

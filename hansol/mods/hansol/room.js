@@ -40,7 +40,7 @@ export class RoomPart {
     else if (name === "settings") this.openSettingsMenu(); // 2026-11-19 the header's 설정 menu (main.js)
     else if (name === "mosses") setShared("hansol.mosses", { cmd: arg || "cluster", at: Date.now() }); // 2026-11-26 the MOSSES screens for the review pictures: boot | peek[:off] | lock:<n> | open:<n> | enter:<n> | fx | stat (mosses.js)
     else if (name === "layout") { if (arg) this.setLayout(arg); } // layout:mosses / layout:guild-dark, as the menu's rows
-    else if (name === "theme") { if (arg) this.setTheme(arg); } // 2026-12-10 theme:<neon|cyber|synth|toxic|blue>, as the 설정 menu's 색상 테마 rows (main.js)
+    else if (name === "theme") { if (arg) this.setTheme(arg); } // same as picking a swatch in the Color menu (main.js)
     else if (name === "termtitle") { const [t, ...rest] = String(arg ?? "").split("="), all = { ...(shared("hansol.termTitles") ?? {}) }; if (t) { if (rest.join("=")) all[t] = rest.join("="); else delete all[t]; setShared("hansol.termTitles", all); } } // termtitle:<terminal>=<title> (empty: automatic), as a rename on the window's head
     else if (name === "git") { if (arg) await this.gitCommand(arg); }
     else if (name === "gitfor") { const t = String(arg ?? ""), m = list.filter((a) => String(a.island_title ?? a.space ?? "") === t); this.gitOpenFor(m, t, { spawn: (f) => f() }); } // the MOSSES GIT buttons' call, for a system by its title

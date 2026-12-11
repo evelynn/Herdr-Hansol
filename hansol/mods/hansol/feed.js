@@ -4,7 +4,7 @@ import { appHome, closeOverlay, openOverlay, readTextFile, setShared, shared, wr
 // 13th B6: `window` is the ambient gpui Window. Importing `window` from "herdr" (a function: titlebar info) hid it, so viewport_size() threw and winSize() / publishWin() never worked.
 const vpSize = () => { try { const v = globalThis.window?.viewport_size?.(); return v && v.width > 0 ? v : null; } catch { return null; } };
 
-export const POP_KINDS = ["chip", "inbox", "settings"];
+export const POP_KINDS = ["chip", "inbox", "settings", "color"];
 
 export class FeedPart {
   winSize() {
@@ -53,7 +53,7 @@ export class FeedPart {
     return id;
   }
   popGone() { // the View's close(): this copy is a popup that has gone
-    const p = props(), kind = p?.role === "feed" ? "feed" : p?.role === "state-list" ? "chip" : p?.role === "inbox" ? "inbox" : p?.role === "settings-menu" ? "settings" : null;
+    const p = props(), kind = p?.role === "feed" ? "feed" : p?.role === "state-list" ? "chip" : p?.role === "inbox" ? "inbox" : p?.role === "settings-menu" ? "settings" : p?.role === "color-menu" ? "color" : null;
     if (!kind || p.overlay == null) return;
     const all = { ...(shared("hansol.pops") ?? {}) };
     if (all[kind]?.id === p.overlay) { delete all[kind]; setShared("hansol.pops", all); }
