@@ -1,0 +1,147 @@
+// hansol MOSSES (2026-12-12): a flagship's reports. The flagship saves each mission's result as a markdown file in <its folder>/.mosses/reports
+// (told once in its first briefing, mz-command.js); the carrier finds them when the flagship stops working and shows them (mosses.js mzReportView).
+// Pure (no herdr calls). Test: tests/mz_report.test.mjs. Design: docs/mosses-theme.md "기함 보고서".
+
+import { DONE_LABEL } from "./mz-command.js";
+
+export const REPORT_DIR = ".mosses/reports";
+export const SHOW_MAX = 200 * 1024; // the viewer renders this much of a report (readTextFile reads at most 1 MiB)
+export const KEEP = 100; // reports remembered (shared "hansol.mzReports"), the newest
+
+/** A report's file name: a plain markdown name in the folder itself (letters of any language, digits, _ - .; no folder parts, no "..", not hidden). */
+export const reportName = (n) => typeof n === "string" && /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.md$/iu.test(n) && !n.includes("..");
+
+/** <folder>/.mosses/reports/<name>, or null when the name is not a report's: the only paths the carrier reads. */
+export const reportPath = (folder, name) => (folder && reportName(name) ? `${String(folder).replace(/[\\/]+$/, "")}/${REPORT_DIR}/${name}` : null);
+
+/** True for a path reportPath could have made (a kept record is checked again before it is read). */
+export const isReportPath = (p) => { const m = /^(.+)[\\/]\.mosses[\\/]reports[\\/]([^\\/]+)$/.exec(String(p ?? "")); return !!m && reportName(m[2]); };
+
+/** The title: the first "# " heading near the top, else the file name without its time and .md. */
+export function reportTitle(text, name) {
+  const h = /^#[ \t]+(.+)$/m.exec(String(text ?? "").split("\n").slice(0, 40).join("\n"));
+  if (h) return h[1].trim();
+  return String(name ?? "").replace(/\.md$/i, "").replace(/^\d{8}-\d{6}-?/, "") || String(name ?? "");
+}
+
+/** What the viewer renders: at most SHOW_MAX characters, with a note when cut. */
+export function reportShown(text) {
+  const t = String(text ?? "");
+  if (t.length <= SHOW_MAX) return { text: t, cut: false };
+  return { text: `${t.slice(0, SHOW_MAX)}\n\n---\n*앞 ${SHOW_MAX / 1024} KB만 표시 · 전체 ${Math.ceil(t.length / 1024)} KB (파일에서 전체 확인)*`, cut: true };
+}
+
+/**
+ * The command that lists a report folder's plain files (no links, no folders), one name a line; with make, it first makes the folder
+ * and <folder>/.mosses/.gitignore ("*": the reports stay out of git). fs/promises may not read or write outside the home (Herdr), so a command does it.
+ * windows: PowerShell (names in UTF-8), else sh (the paths as arguments). -> [command, args] for herdr exec.
+ */
+export function listCommand(folder, make, windows) {
+  const f = String(folder).replace(/[\\/]+$/, ""), dir = `${f}/${REPORT_DIR}`, ign = `${f}/.mosses/.gitignore`;
+  if (windows) { const q = (s) => `'${s.replace(/'/g, "''")}'`;
+    return ["powershell", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ${make ? `New-Item -ItemType Directory -Force -Path ${q(dir)} | Out-Null; if (-not (Test-Path -LiteralPath ${q(ign)})) { Set-Content -LiteralPath ${q(ign)} -Value '*' -Encoding ascii }; ` : ""}Get-ChildItem -LiteralPath ${q(dir)} -File | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { $_.Name }`]]; }
+  return ["sh", ["-c", `${make ? 'mkdir -p "$1"; [ -e "$2" ] || echo "*" > "$2"; ' : ""}for f in "$1"/*; do [ -f "$f" ] && [ ! -L "$f" ] && basename "$f"; done; true`, "sh", dir, ign]];
+}
+/** listCommand's output as names. */
+export const listed = (out) => String(out ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+
+/** The reports that arrived: names in the folder that are reports' and not known yet, oldest name first. */
+export const arrivals = (names, known) => [...new Set(names ?? [])].filter((n) => reportName(n) && !known?.has(n)).sort();
+
+export const ORDERS_KEEP = 30; // orders remembered per system (shared "hansol.mzOrders"), the newest
+
+/**
+ * The order a new report belongs to: the newest order whose folder list (base, taken when it was sent) lacks the name,
+ * i.e. the file appeared in the flagship's folder after that order. -1: none (a base not taken yet is never matched; never by time alone).
+ */
+export function orderFor(orders, name) {
+  let best = -1;
+  (orders ?? []).forEach((o, i) => { if (Array.isArray(o?.base) && !o.base.includes(name) && (best < 0 || (o.at ?? 0) >= (orders[best].at ?? 0))) best = i; });
+  return best;
+}
+
+/** A system's orders with one more, the newest ORDERS_KEEP kept. */
+export const noteOrder = (orders, entry) => [...(orders ?? []), entry].slice(-ORDERS_KEEP);
+
+/** The kept reports, newest first: [{ path, sys, space, flag, at, title, order, unread }]. read: { path: when read }. */
+export const reportList = (records, read) =>
+  Object.entries(records ?? {}).map(([path, r]) => ({ path, ...r, unread: !read?.[path] })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.path < b.path ? 1 : -1));
+
+/** The records with the newest KEEP left, and the read marks of the ones still kept. */
+export function trimReports(records, read) {
+  const keep = reportList(records, read).slice(0, KEEP), paths = new Set(keep.map((r) => r.path));
+  return { records: Object.fromEntries(Object.entries(records ?? {}).filter(([p]) => paths.has(p))), read: Object.fromEntries(Object.entries(read ?? {}).filter(([p]) => paths.has(p))) };
+}
+
+// ---- 2026-12-12 G: the 기함 지령 window's left list, a line a work space (only values the carrier already keeps: mzFlag, sorties, mzReports, the satellites' states)
+export const SPACE_STATE = { none: "기함 없음", launch: "출격 중", mission: "임무 중", report: "보고 도착", idle: "대기" };
+
+/**
+ * A work space's line. flagId: its flagship (null: none); so: its mission (sorties, { pend, backAt, flag, flow }); unread: its unread reports;
+ * asks: its satellites waiting for approval; crew: its other reachable agents; added: the crew its flagship added (mz-command.js crewOf).
+ * -> { state, label, down: the flagship's orders, up: the crew's answers (a running mission's), unread, asks, crew, added, live }
+ */
+export function spaceLine({ flagId = null, so = null, unread = 0, asks = 0, crew = 0, added = 0 } = {}) {
+  const live = so && !so.backAt ? so : null, by = (k) => (live?.flag ? (live.flow ?? []).filter((f) => f[k] === live.flag).length : 0);
+  const state = live?.pend ? "launch" : !flagId ? "none" : live ? "mission" : unread > 0 ? "report" : "idle";
+  return { state, label: SPACE_STATE[state], down: by("from"), up: by("to"), unread, asks, crew, added, live: !!live };
+}
+
+/** The 전체 line: flagships out on a mission (launching too), approvals waiting, unread reports, over every work space's line. */
+export const fleetTotals = (lines) => ({
+  missions: (lines ?? []).filter((l) => l.state === "mission" || l.state === "launch").length,
+  asks: (lines ?? []).reduce((t, l) => t + (l.asks || 0), 0),
+  unread: (lines ?? []).reduce((t, l) => t + (l.unread || 0), 0),
+});
+
+/** W1 (docs/mosses-fleet.md, agreed with W2): a flagship's combined report, written once all its orders are done, is named 통합-<YYYYMMDD-HHMMSS>-<title>.md. */
+export const isUnified = (path) => /^통합-/.test(String(path ?? "").split(/[\\/]/).pop());
+/** The reports the person reads (the REPORT drawer, its tab's and the badge's number): the combined ones, newest first. */
+export const unifiedReports = (records, read) => reportList(records, read).filter((r) => isUnified(r.path));
+/** Its title without the "[통합 보고]" its first line starts with. */
+export const unifiedTitle = (title) => String(title ?? "").replace(/^\s*\[통합 보고\]\s*/, "") || "통합 보고서";
+
+/** A flagship's progress: orders it got, and those done = sent before its last combined report arrived (one report covers every order before it). */
+// 2026-12-12 an order is done: by itself (its flagship and crew done or idle for END_QUIET_MS since after it: o.endAt, stamped by stampEnds), by a combined report after it (lastAt), or by hand (o.mark "done"). o.mark "keep": put away, out of the list.
+export const orderDone = (o, lastAt) => o?.mark !== "open" && (o?.mark === "done" || o?.endAt != null || (!!lastAt && (o?.at ?? 0) <= lastAt)); // mark "open": back in progress by hand (over an automatic end)
+export function orderProgress(orders, unified) { const lastAt = Math.max(0, ...(unified ?? []).map((r) => r.at ?? 0)), list = (orders ?? []).filter((o) => o.mark !== "keep"); return { got: list.length, done: list.filter((o) => orderDone(o, lastAt)).length, lastAt: lastAt || null }; }
+export const END_QUIET_MS = 120000; // the team quiet this long before its orders count as done (a flagship idles while its crew works)
+/** team: the flagship and its mission's crew, each { state (a key of STATES), since (ms: the app's first look at that state) }. When all are done / idle,
+ * the time the last of them got there, once that is END_QUIET_MS old; else null. */
+export function teamCalm(team, now, quiet = END_QUIET_MS) {
+  if (!team?.length || team.some((t) => !(t.state === "done" || t.state === "idle") || !t.since)) return null;
+  const at = Math.max(...team.map((t) => t.since));
+  return now - at >= quiet ? at : null;
+}
+/** The orders sent before the team went quiet, not ended yet, end then (o.endAt; the older o.end, stamped by the flagship alone, is no longer read). The new list, or null when none changes. */
+export function stampEnds(orders, team, now, quiet = END_QUIET_MS) {
+  const at = teamCalm(team, now, quiet); if (at == null) return null;
+  let hit = false; const out = (orders ?? []).map((o) => (o.endAt == null && (o.at ?? 0) < at ? ((hit = true), { ...o, endAt: at }) : o));
+  return hit ? out : null;
+}
+/** 2026-12-15 The orders a flagship says are done (the label mz.done.<n> on its terminal: units' labels) end now, each alone, whatever it still works on. The new list, or null when none changes. */
+export function ackOrders(orders, units, now) {
+  const said = (o) => o.n && o.endAt == null && units.some((a) => a.labels?.[DONE_LABEL + o.n] === "1");
+  return (orders ?? []).some(said) ? orders.map((o) => (said(o) ? { ...o, endAt: now } : o)) : null;
+}
+/** The next order's number: one count over every work space (a flagship moved to another one never ends an order of that one's). */
+export const nextOrderNo = (all) => 1 + Math.max(0, ...Object.values(all ?? {}).flatMap((l) => (l ?? []).map((o) => o.n ?? 0)));
+/** An order marked by hand (at: its time, the order's id in its system): "done" | "open" (in progress again) | "keep" | null (the mark off). */
+export const markOrder = (orders, at, mark) => (orders ?? []).map((o) => (o.at === at ? { ...o, mark: mark ?? undefined } : o));
+/** The list as shown: open (newest first), done (newest first: hidden behind "끝난 n건 보기"), the put-away count. */
+export function orderView(orders, lastAt) { const list = [...(orders ?? [])].reverse(), shown = list.filter((o) => o.mark !== "keep");
+  return { open: shown.filter((o) => !orderDone(o, lastAt)), done: shown.filter((o) => orderDone(o, lastAt)), kept: list.length - shown.length }; }
+
+/** A long order folded to its first lines: { short, more } (more: something was cut). */
+export function foldText(text, lines = 3, chars = 150) {
+  const t = String(text ?? ""), rows = t.split(/\r?\n/), short = rows.slice(0, lines).join("\n").slice(0, chars);
+  return { short, more: short.length < t.length };
+}
+
+// 2026-12-12 the CARRIER drawer: an Enter the textarea already put in (its submit comes with the newline at the cursor), the work space to show first, a dragged drawer kept on screen
+/** The order without the newline just before the cursor (cursor: UTF-16 offset, as InputRange gives it), when there is one. */
+export const enterOut = (text, cursor) => { const t = String(text ?? ""), c = Number.isInteger(cursor) ? cursor : t.length; return c > 0 && t[c - 1] === "\n" ? t.slice(0, c - 1) + t.slice(c) : t; };
+/** Of the work spaces (keys), the one an order went to last; null when none has one. */
+export function lastSentSys(ordersBy, keys) { let best = null, at = -1; for (const k of keys ?? []) for (const o of ordersBy?.[k] ?? []) if ((o.at ?? 0) > at) { at = o.at ?? 0; best = k; } return best; }
+/** A w x h box at (x, y) moved inside a W x H area (its top-left corner first, when it is bigger). */
+export const clampBox = (x, y, w, h, W, H) => ({ x: Math.max(0, Math.min(Number(x) || 0, W - w)), y: Math.max(0, Math.min(Number(y) || 0, H - h)) });

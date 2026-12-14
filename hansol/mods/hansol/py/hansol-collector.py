@@ -1018,7 +1018,10 @@ def recent_activity(text):
                     or re.search(r'(?:password|passwd|secret|token|api[_ -]?key|비밀번호|비밀키)\s*[:=]', content, re.I)
                     or re.match(r'^\S+\s+\$\d+(?:\.\d+)?\s+last\s+\$', content)):  # Claude Code's status line ("full $41.43 last $0.52 ...")
                 continue
-            return content if len(content) <= ACTIVITY_CHARS else content[:ACTIVITY_CHARS - 1] + '…'
+            head = re.match(r'^<hc from="[^"]*">\s*(?:\[기함[^\]]*\]\s*)?', content)  # 2026-12-12: a message's head (its sender tag, a [기함…] mark) is kept whole and not counted - cut inside it, only "…" was left to show
+            head = head.group(0) if head else ''
+            body = content[len(head):]
+            return content if len(body) <= ACTIVITY_CHARS else head + body[:ACTIVITY_CHARS - 1] + '…'
     for line in reversed(lines):
         line = line.strip()
         if len(line) < 4 or line.startswith(('│', '╭', '╰', '─', 'Tip:', '›')):

@@ -45,6 +45,8 @@ export const SHELL_STATE = { key: "shell", label: "셸 실행 대기", color: "#
 STATE.shell = SHELL_STATE;
 export const LONG_IDLE_MS = 60 * 60 * 1000; // a look (dozing, faded bubble), not a state
 export const stateOf = (a) => shellWaiting(a) ? SHELL_STATE : (STATE[a.status] ?? STATE.idle);
+// 2026-12-12 W3: a person's decision is waiting (the flagship's amber outline, the CARRIER screen's request badge: one reading for both).
+export const needsDecision = (a) => stateOf(a).key === "blocked";
 // 46th 44-L2 (office-fix51b): answered by the terminal key / the card copy saw the dialog gone, hc still says "blocked" for 1-3 s: the left list's dot, the floor's tag and the counts
 // show "working" (the right window's head says 処理中… the same way, answeredNow). A copy for drawing only (the list itself keeps hc's state for the window/queue); hc's state changing ends it. Pure.
 export const answeredView = (list, apanswered, now = Date.now()) => {

@@ -53,9 +53,9 @@ export const mossState = (status, stateKey) => (stateKey === "shell" ? "shell" :
 export function starGroups(list) {
   const stars = new Map(), byId = (p, q) => (String(p.id) < String(q.id) ? -1 : String(p.id) > String(q.id) ? 1 : 0);
   for (const a of [...(list ?? [])].sort(byId)) {
-    const key = a.island ?? `src:${a.source ?? "?"}`;
+    const lost = a.source === "app" && !a.island, key = lost ? "free:공간 없음" : a.island ?? `src:${a.source ?? "?"}`; // (an App terminal of no known space: where the collector puts it)
     let st = stars.get(key);
-    if (!st) { st = { key, title: String(a.island_title ?? a.space ?? a.island ?? a.source ?? "?"), tabs: new Map() }; stars.set(key, st); }
+    if (!st) { st = { key, title: lost ? "공간 없음" : String(a.island_title ?? a.space ?? a.island ?? a.source ?? "?"), tabs: new Map() }; stars.set(key, st); }
     const tn = String(a.tab ?? "");
     if (!st.tabs.has(tn)) st.tabs.set(tn, []);
     st.tabs.get(tn).push(a.id);
@@ -120,6 +120,9 @@ export function warpCurve(p) {
 
 /** The orbits' long radii of one system at tilt T: A1 = the room sideways, A2 = half the room up and down (the height of an orbit is a * T),
  *  R = the planet's radius (fixed: turning the view never resizes a planet). nr orbits, innermost first. */
+/** 2026-12-12 (user, W4) satellites share orbits: inner orbits hold 2, then 3, then 4 each; the next orbit takes the rest. list -> [[...], ...] in order. */
+export const ORBIT_CAP = [2, 3, 4];
+export function orbitGroups(list) { const out = []; for (let i = 0, k = 0; i < list.length; k++) { const c = ORBIT_CAP[Math.min(k, ORBIT_CAP.length - 1)]; out.push(list.slice(i, i + c)); i += c; } return out; }
 export function ringsAr(A1, A2, R, nr, T) {
   const aMax = Math.max(60, Math.min(A1, A2 / Math.max(0.05, T))), aMin = Math.min(aMax, R * 1.75);
   return Array.from({ length: Math.max(0, nr) }, (_, k) => (nr <= 1 ? aMin + (aMax - aMin) * 0.85 : aMin + ((aMax - aMin) * k) / (nr - 1)));
@@ -157,6 +160,13 @@ export function warpLines(p, n, ox, oy, R, inward = false) {
 /** The approvals waiting (blocked), oldest first. */
 export const mailList = (list) => (list ?? []).filter((a) => a.status === "blocked").sort((a, b) => (a.since ?? 0) - (b.since ?? 0) || (String(a.id) < String(b.id) ? -1 : 1));
 
+/** A folded work space of AGENT STATUS in short: the states there are ([key, how many]), and the agent whose work matters most now (a decision waiting > at work > the latest report > its shell running; null: all idle). */
+const FOLD_STATES = ["blocked", "working", "done", "shell", "idle"];
+export function foldSummary(rows) {
+  const counts = FOLD_STATES.map((k) => [k, rows.filter((r) => r.st === k).length]).filter(([, n]) => n), key = counts[0]?.[0];
+  const top = !key || key === "idle" ? null : rows.filter((r) => r.st === key).sort((a, b) => (key !== "done" && !!b.flag - !!a.flag) || (key === "blocked" ? a.since - b.since : b.since - a.since))[0]; // (of several: the flagship, then the one waiting longest / the latest)
+  return { counts, top };
+}
 /** Counts per state; stateKey(a) gives "shell" for a shell. */
 export function stateCounts(list, stateKey = () => "") {
   const c = Object.fromEntries(STATES.map((k) => [k, 0]));
@@ -189,13 +199,11 @@ export const BOOT_MS = 3000;
 
 // ---- 2026-11-27 the cluster in 3D (OVERVIEW): each work space a star at P = [X, Y, Z] (Y up, Z toward the viewer at yaw 0), not a grid.
 // A drag on the empty floor turns the whole cluster: yaw round Y; T = the tilt (the sine of the view's elevation, as the orbits use it).
-const hash01 = (s) => ([...String(s)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 1000) / 1000;
-/** Star i of n's home: spread by the golden angle over the screen at the usual view (free, no rows), its depth taken from its key. */
-export function clusterHome(i, n, key, T = 0.42) {
-  if (n <= 1) return [0, 0, 0];
-  const r = Math.sqrt((i + 0.5) / n), a = i * 2.39996 + 0.9, x = r * Math.cos(a), v = r * Math.sin(a) * 0.9;
-  const z = (hash01(key) * 2 - 1) * 0.7 * Math.sqrt(Math.max(0, 1 - x * x)), c = Math.sqrt(1 - T * T);
-  return [x, (z * T - v) / c, z];
+/** Star i of n's home: on one ring round the carrier (메인시스템) on the floor (Y = 0), at equal angles; i = 0 in front of it (below on the screen),
+ *  a half step for 4, 8, 12 (the corners). 2026-12-12 user: the carrier in the middle, the work spaces round it, laid out by a rule (no golden angle, no hash). */
+export function clusterHome(i, n) {
+  const a = Math.PI / 2 + ((i + (n % 4 === 0 ? 0.5 : 0)) * 2 * Math.PI) / Math.max(1, n);
+  return [Math.cos(a), 0, Math.sin(a)];
 }
 /** P seen at yaw / T: h across, v down (screen), d toward the viewer; z: P's depth on the turned floor (kept when a star is moved). */
 export function clusterView(P, yaw, T) {
@@ -207,48 +215,107 @@ export function clusterPoint(h, v, z, yaw, T) {
   const c = Math.sqrt(1 - T * T), cs = Math.cos(yaw), sn = Math.sin(yaw);
   return [h * cs - z * sn, (z * T - v) / c, h * sn + z * cs];
 }
-const fitOf = (Ps, T, sizes) => { // the spread's bounds do not change with yaw, so turning never zooms
-  const c = Math.sqrt(1 - T * T), r = Ps.map(([X, , Z]) => Math.hypot(X, Z));
-  return { rw: Math.max(1, ...sizes.map((z) => z[0])), rh: Math.max(1, ...sizes.map((z) => z[1])),
-    Bh: Math.max(1e-3, ...r), Bv: Math.max(1e-3, ...Ps.map((p, i) => Math.abs(p[1]) * c + r[i] * T)), Bd: Math.max(1e-3, ...Ps.map((p, i) => r[i] * c + Math.abs(p[1]) * T)) };
-};
-/** The rooms of stars Ps at yaw / T in a W x H scene. sizes[i] = [w, h]: what system i draws (its name, planet, orbits, name plates), at full size.
- *  -> [{ x, y, w, h, f, d }]: top left and size, f = the scale (1; less only when the rooms cannot all be kept apart), d = depth (-1 far .. 1 near).
- *  The content keeps its size: the stars' spread fits round it. Rooms that meet are pushed apart, then kept on the screen. */
-const CORE = 0.94; // only the rooms' empty rims (the orbits' far ends) may touch
-export function clusterRooms(Ps, yaw, T, W, H, sizes, GAP = 12) {
-  if (!Ps.length) return [];
-  const { rw, rh, Bh, Bv, Bd } = fitOf(Ps, T, sizes), base = Ps.map((P) => clusterView(P, yaw, T));
+/** 2026-12-12 a cache that drops its least used entry when over max (it was cleared whole: keys made while dragging - orbit lines at every planet place -
+ * filled it in seconds, and the next draw rebuilt every path at once, the carrier's ~45 first, over the App's render limit: "interrupted"). */
+export function cacheGet(map, key, make, max) { let v = map.get(key); if (v !== undefined) { map.delete(key); map.set(key, v); return v; }
+  v = make(); map.set(key, v); if (map.size > max) map.delete(map.keys().next().value); return v; }
+export const STATION_W = 120, STATION_H = 120; // 2026-12-12 (user) a star without its ring: a square box (was 200 x 96)
+// 2026-12-15 (user: a little larger): 1.3 and 0.85, were 1.06 and 0.69. Narrow: a scene whose title row has no room for it in a system (it is 72 px there at any scale, so the limit stays where it was).
+export const carrierNarrow = (pw) => pw < 822, carrierK = (pw) => (carrierNarrow(pw) ? 0.85 : 1.3);
+/** 2026-12-12 the carrier dims where it lies over a name plate (scene-local x, y, w, h vs plates { lx, ly, lw, lh }): it stays on top, the text under it shows through. */
+export const overPlate = (x, y, w, h, plates) => [...(plates ?? [])].some((p) => x < p.lx + p.lw && x + w > p.lx && y < p.ly + p.lh && y + h > p.ly);
+export const carrierBox = (pw) => { const k = carrierK(pw); return [Math.round(STATION_W * k), Math.round(STATION_H * k)]; }; // the carrier (메인시스템, mz-carrier-art.js): its scale in a scene pw wide (narrow: smaller), its box (clusterRooms keeps the systems off it)
+const CORE = 0.88, GAP = 12; // rooms keep GAP apart; only their empty rims (the orbits' far ends, 12%) may meet
+const clash = (a, b) => ((a.w * a.k + b.w * b.k) / 2 + GAP - Math.abs(a.cx - b.cx) > 0.5) && ((a.h * a.k + b.h * b.k) / 2 + GAP - Math.abs(a.cy - b.cy) > 0.5);
+const RING_Q = [0.45, 0.6, 0.75, 0.9, 1.1, 1.4, 1.8, 2.4], FITS = new Map(); // the ring's height / width tried: the scene's shape picks one
+/** The ring of n homes in a W x H scene: the largest scale f (1 unless they cannot all fit), then the smallest ring (rx, ry px) that keeps the rooms and the
+ *  carrier's box (hub [w, h], at the ring's centre) apart; (sx, sy): the centre's offset from the scene's, so the whole group sits in the middle. */
+function ringFit(n, W, H, sizes, hub) {
+  const key = JSON.stringify([n, W, H, sizes, hub]); if (FITS.has(key)) return FITS.get(key);
+  const U = Array.from({ length: n }, (_, i) => clusterHome(i, n)), hb = hub ? { cx: 0, cy: 0, w: hub[0], h: hub[1], k: 1 } : null;
+  // the smallest rx keeping two places L apart along one axis, their gap there being d * rx + b (0: always; Infinity: never)
+  const need = (d, b, L) => (Math.abs(b) >= L ? 0 : Math.abs(d) < 1e-9 ? Infinity : (L + Math.abs(b)) / Math.abs(d));
+  const level = (f) => { let best = null;
+  for (const q of RING_Q) { // (worked out, not tried step by step: it runs inside a frame)
+    const box = U.map(([u, , v], i) => ({ u, v: v * q, ax: (sizes[i][2] ?? 0) * f, ay: (sizes[i][3] ?? 0) * f, w: sizes[i][0] * f, h: sizes[i][1] * f })), all = hb ? [...box, { u: 0, v: 0, ax: 0, ay: 0, w: hb.w / CORE, h: hb.h / CORE }] : box;
+    let rx = 4;
+    for (let i = 0; i < box.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], b = all[j];
+      rx = Math.max(rx, Math.min(need(a.u - b.u, b.ax - a.ax, ((a.w + b.w) * CORE) / 2 + GAP), need(a.v - b.v, b.ay - a.ay, ((a.h + b.h) * CORE) / 2 + GAP))); }
+    if (!Number.isFinite(rx)) continue;
+    rx = Math.ceil(rx);
+    const ry = rx * q, rooms = box.map((o) => ({ cx: o.u * rx - o.ax, cy: o.v * rx - o.ay, w: o.w, h: o.h }));
+    const x0 = Math.min(hb ? -hb.w / 2 : 0, ...rooms.map((o) => o.cx - o.w / 2)), x1 = Math.max(hb ? hb.w / 2 : 0, ...rooms.map((o) => o.cx + o.w / 2));
+    const y0 = Math.min(hb ? -hb.h / 2 : 0, ...rooms.map((o) => o.cy - o.h / 2)), y1 = Math.max(hb ? hb.h / 2 : 0, ...rooms.map((o) => o.cy + o.h / 2));
+    if (ry > H || x1 - x0 > W || y1 - y0 > H) continue;
+    const area = (x1 - x0) * (y1 - y0);
+    if (!best || area < best.area) best = { f, rx, ry, area, sx: -(x0 + x1) / 2, sy: -(y0 + y1) / 2 };
+  }
+  return best; };
+  let best = level(1);
+  if (!best) { let lo = 1, hi = 20; // the scale 0.94^k: the smallest k that fits, halving the steps (a smaller scale fits more easily)
+    while (lo < hi) { const k = (lo + hi) >> 1, b = level(0.94 ** k); if (b) { best = b; hi = k; } else lo = k + 1; }
+    best = level(0.94 ** lo) ?? best; }
+  const col = colFit(n, W, H, sizes, hb); if (col && (!best || col.f > best.f)) best = col; // (the ring unless the column shrinks less)
+  best ??= { f: 0.3, rx: W / 3, ry: H / 3, sx: 0, sy: 0 }; // (none fits even small: the rooms are pushed apart below)
+  if (FITS.size > 64) FITS.clear();
+  FITS.set(key, best);
+  return best;
+}
+/** The other shape (2026-12-12, a tall narrow scene, where a ring puts two rooms side by side): one column through the carrier, the planets one above another,
+ *  i = 0 just below it, 1 just above, then on outwards in turn, GAP apart. The largest scale f that fits, its homes' depths (colZ, in units of rx = ry = U px). */
+function colFit(n, W, H, sizes, hb) {
+  for (let f = 1; f > 0.3; f *= 0.94) {
+    if (sizes.some((s) => s[0] * f > W)) continue;
+    const prev = [{ y: 0, half: hb ? hb.h / 2 : 0 }, { y: 0, half: hb ? hb.h / 2 : 0 }], cy = []; // the last room below / above the carrier
+    for (let i = 0; i < n; i++) { const s = i % 2, p = prev[s], half = (sizes[i][1] * f * CORE) / 2, c = p.y + (s ? -1 : 1) * (p.half + half + GAP); cy.push(c); prev[s] = { y: c, half }; }
+    const rooms = cy.map((c, i) => ({ cx: -(sizes[i][2] ?? 0) * f, cy: c, w: sizes[i][0] * f, h: sizes[i][1] * f }));
+    const x0 = Math.min(hb ? -hb.w / 2 : 0, ...rooms.map((o) => o.cx - o.w / 2)), x1 = Math.max(hb ? hb.w / 2 : 0, ...rooms.map((o) => o.cx + o.w / 2));
+    const y0 = Math.min(hb ? -hb.h / 2 : 0, ...rooms.map((o) => o.cy - o.h / 2)), y1 = Math.max(hb ? hb.h / 2 : 0, ...rooms.map((o) => o.cy + o.h / 2));
+    if (x1 - x0 > W || y1 - y0 > H) continue;
+    const z = cy.map((c, i) => c + (sizes[i][3] ?? 0) * f), U = Math.max(1, ...z.map(Math.abs));
+    return { f, rx: U, ry: U, shape: "col", colZ: z.map((v) => v / U), area: (x1 - x0) * (y1 - y0), sx: -(x0 + x1) / 2, sy: -(y0 + y1) / 2 };
+  }
+  return null;
+}
+/** The rooms of stars Ps at yaw / T in a W x H scene round the carrier. sizes[i] = [w, h, ax, ay]: what system i draws at full size, and its planet's offset
+ *  from the box's centre (the planet is what sits on the ring). hub = the carrier's box [w, h] (none: no carrier), kept clear.
+ *  Ps[i] null: its home in the shape the scene takes (the ring, or the column: ringFit).
+ *  The carrier's own place (the person may drag it anywhere, 2026-12-12) changes nothing here: the rooms keep clear of its home, the ring's centre.
+ *  -> [{ x, y, w, h, f, d }] (top left, size, f = the scale, d = depth -1 far .. 1 near), .carrier = [x, y]: the ring's centre, the carrier's home, .shape ("ring" | "col").
+ *  The homes (clusterHome) fit as they are; a star the person moved is pushed only as far as it meets another (or the carrier), then kept on the screen. */
+export function clusterRooms(Ps, yaw, T, W, H, sizes, hub = null) {
+  if (!Ps.length) return Object.assign([], { carrier: [W / 2, H / 2] });
+  const R = ringFit(Ps.length, W, H, sizes, hub), cx = W / 2 + R.sx, cy = H / 2 + R.sy, base = Ps.map((P, i) => clusterView(P ?? homeOf(R, i, Ps.length), yaw, T)), Bd = Math.max(1e-3, ...base.map((q) => Math.abs(q.d)));
+  const fixed = hub ? { cx, cy, w: hub[0], h: hub[1], k: 1 } : null;
   const keep = (o) => { o.cx = o.w >= W ? W / 2 : Math.max(o.w / 2, Math.min(W - o.w / 2, o.cx)); o.cy = o.h >= H ? H / 2 : Math.max(o.h / 2, Math.min(H - o.h / 2, o.cy)); };
   let out = [];
-  for (let shrink = 1; shrink > 0.5; shrink *= 0.94) { // rooms that cannot all be pushed apart are made a little smaller, and pushed again
-    out = base.map((q, i) => ({ cx: W / 2 + (q.h / Bh) * (Math.max(0, W - rw) / 2), cy: H / 2 + (q.v / Bv) * (Math.max(0, H - rh) / 2), w: sizes[i][0] * shrink, h: sizes[i][1] * shrink, f: shrink, d: q.d / Bd }));
+  for (let shrink = R.f; ; shrink *= 0.94) { // rooms that cannot all be pushed apart are made a little smaller, and pushed again (down to 0.3; at least once)
+    out = base.map((q, i) => ({ cx: cx + q.h * R.rx - (sizes[i][2] ?? 0) * shrink, cy: cy + (q.v / T) * R.ry - (sizes[i][3] ?? 0) * shrink, w: sizes[i][0] * shrink, h: sizes[i][1] * shrink, f: shrink, d: q.d / Bd, k: CORE }));
     out.forEach(keep);
+    const all = fixed ? [...out, fixed] : out;
     let moved = true;
     for (let it = 0; it < 60 && moved; it++) {
       moved = false;
-      for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
-        const a = out[i], b = out[j], ox = ((a.w + b.w) / 2) * CORE + GAP - Math.abs(a.cx - b.cx), oy = ((a.h + b.h) / 2) * CORE + GAP - Math.abs(a.cy - b.cy);
-        if (ox <= 0.5 || oy <= 0.5) continue;
+      for (let i = 0; i < out.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j]; if (!clash(a, b)) continue;
         moved = true;
-        const fx = (a.w + b.w) * CORE + GAP <= W, fy = (a.h + b.h) * CORE + GAP <= H; // the shorter way apart, but not along an axis with no room for both
-        if (fx && (ox < oy || !fy)) { const s = a.cx <= b.cx ? -1 : 1; a.cx += (s * ox) / 2; b.cx -= (s * ox) / 2; }
-        else { const s = a.cy <= b.cy ? -1 : 1; a.cy += (s * oy) / 2; b.cy -= (s * oy) / 2; }
+        const ox = (a.w * a.k + b.w * b.k) / 2 + GAP - Math.abs(a.cx - b.cx), oy = (a.h * a.k + b.h * b.k) / 2 + GAP - Math.abs(a.cy - b.cy), ka = b === fixed ? 1 : 0.5;
+        const fx = (a.w * a.k + b.w * b.k) + GAP <= W, fy = (a.h * a.k + b.h * b.k) + GAP <= H; // the shorter way apart, but not along an axis with no room for both
+        if (fx && (ox < oy || !fy)) { const s = a.cx <= b.cx ? -1 : 1; a.cx += s * ox * ka; b.cx -= s * ox * (1 - ka); }
+        else { const s = a.cy <= b.cy ? -1 : 1; a.cy += s * oy * ka; b.cy -= s * oy * (1 - ka); }
       }
       out.forEach(keep);
     }
-    if (!moved) break;
+    if (!moved || shrink * 0.94 <= 0.3) break;
   }
-  return out.map((o) => ({ x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h, f: o.f, d: o.d }));
+  return Object.assign(out.map((o) => ({ x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h, f: o.f, d: o.d })), { carrier: [cx, cy], shape: R.shape ?? "ring" });
 }
-/** Star i moved so its room's centre is at (rcx, rcy) on the screen (its depth kept), held inside the spread's present bounds. */
-export function clusterDrop(Ps, i, rcx, rcy, yaw, T, W, H, sizes) {
-  const { rw, rh, Bh, Bv } = fitOf(Ps, T, sizes), c = Math.sqrt(1 - T * T), z = clusterView(Ps[i], yaw, T).z;
-  const h = ((rcx - W / 2) / Math.max(1, (W - rw) / 2)) * Bh, v = ((rcy - H / 2) / Math.max(1, (H - rh) / 2)) * Bv;
-  let [X, Y, Z] = clusterPoint(Math.max(-Bh, Math.min(Bh, h)), v, z, yaw, T);
-  const r = Math.hypot(X, Z); if (r > Bh) { X *= Bh / r; Z *= Bh / r; }
-  const lim = Math.max(0, (Bv - Math.min(Bh, r) * T) / c); Y = Math.max(-lim, Math.min(lim, Y));
-  return [X, Y, Z];
+const homeOf = (R, i, n) => (R.shape === "col" ? [0, 0, R.colZ[i]] : clusterHome(i, n));
+/** Star i moved so its room's centre is at (rcx, rcy) on the screen (its depth kept): clusterRooms' mapping undone, the planet held inside the scene. */
+export function clusterDrop(Ps, i, rcx, rcy, yaw, T, W, H, sizes, hub = null) {
+  const R = ringFit(Ps.length, W, H, sizes, hub), z = clusterView(Ps[i] ?? homeOf(R, i, Ps.length), yaw, T).z;
+  const px = Math.max(0, Math.min(W, rcx + (sizes[i][2] ?? 0) * R.f)), py = Math.max(0, Math.min(H, rcy + (sizes[i][3] ?? 0) * R.f));
+  return clusterPoint((px - W / 2 - R.sx) / R.rx, ((py - H / 2 - R.sy) / R.ry) * T, z, yaw, T);
 }
 
 // ---- 2026-11-27 an agent's work history (shared "hansol.mzHist": [{ at, text, done }], oldest first) without repeats.
@@ -335,3 +402,17 @@ export function toneOf(hex, t) {
 }
 const hueOf = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);
   if (!d) return null; const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };
+
+// 2026-12-15 (a fourth tab, REPORT): what the top band (mosses.js mzBand) leaves out as it gets narrow, so the state counts never run into what is right of them: first its slogan, then a long
+// work space's name is cut shorter, then the words beside the counts, last the "Linked" text and the strokes between the tabs. Widths are reckoned (capitals 0.68 of the size: the counts measured on the screen, hansol.chipw).
+const BAND_FITS = [{ slogan: true, words: true }, { words: true }, { words: true, title: 110 }, { slogan: true }, {}, { title: 110 }, { title: 70, link: false }].map((f) => ({ slogan: false, words: false, title: 200, link: true, ...f }));
+/** The band's width with fit f. system: the entered work space's name (null: the cluster); chips: [word, count, caret]; sw, win: the view switch and the window's buttons are in it. */
+export function bandNeed(f, { system = null, nRep = 0, chips = [], linked = "00", sw = false, win = false }) {
+  const tw = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.68), 0), tab = (s, n = 0) => 24 + Math.min(f.title, tw(s, 11)) + (n ? 5 + tw(n, 11) : 0);
+  const tabs = 8 + tab("CLUSTER") + tab(system == null ? "SYSTEM" : `SYSTEM · ${system}`) + tab("MAIN") + tab("REPORT", nRep) + (f.link ? 3 * 7 + 6 * 2 : 3 * 2);
+  const counts = chips.reduce((n, [word, count, caret]) => n + 31 + tw(count, 13) + (f.words ? 7 + tw(word, 11) : 0) + (caret ? 17 : 0), 0) + 6 * Math.max(0, chips.length - 1);
+  const parts = [22, tw("MOSSES", 15), ...(f.slogan ? [tw("Spatial Workspace", 10.5)] : []), tabs, 1, counts, 6 + (f.link ? 6 + tw(`Linked · ${linked}`, 10.5) : 0), ...(sw ? [143] : []), 32 + tw("Color", 10.5), 40, ...(win ? [124] : [])];
+  return 54 + parts.reduce((a, b) => a + b, 0) + 12 * (parts.length - 1);
+}
+/** The fit for a band w wide (the words from 1500, the slogan from 1250 at most, as before); the last one when none is narrow enough. Always the same object for the same fit. */
+export const bandFit = (w, o) => BAND_FITS.filter((f) => !(f.words && w < 1500) && !(f.slogan && w < 1250)).find((f) => bandNeed(f, o) <= w) ?? BAND_FITS.at(-1);

@@ -457,6 +457,8 @@ export function moveByLabelPlan(a, target, spaceList = []) {
 //  - "auto": the leader is free and its workers are all in one real space -> the leader can move there without a press;
 //  - "manual": the leader and the workers are in different spaces (the auto rule does not apply) -> a mark and a press;
 //  - null: they are together, or there is nobody to move.
+/** 2026-12-15 The island of an App space by its name, [key, title], as the collector writes it (hansol-collector.py island_of: keep the two alike). */
+export const islandOf = (space) => { const t = String(space ?? "").split(" / ")[0].trim(); return !t || t === FREE_NAME ? [`free:${FREE_NAME}`, FREE_NAME] : [`app:${t}`, t]; };
 const isFreeName = (s) => { const x = String(s ?? ""); return !x || x === FREE_NAME; };
 export function teamSpaceState(a, list = [], spaceList = []) {
   if (a?.source !== "app" || !a.address || isWorker(a, list)) return null;

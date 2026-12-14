@@ -10,7 +10,9 @@ import { iconBtn, inlineRename, renameState, splitHandle } from "./ui.js";
 import { cleanWidths, LEFT_W, ellipsize, nameEm, clipName, tidyCut, UI, PANEL_HINT } from "./ui-rules.js";
 import { icon } from "./icons.js";
 import { openTerminalWindow } from "./terminal-window.js";
-import { isMz, NEON, NEON_FILL, LINE, R_OUT, R_IN, cutTag, appear, tn } from "./mz-ui.js";
+import { isMz, NEON, NEON_FILL, LINE, R_OUT, R_IN, cutTag, appear, tn, FLAG_C, FLAG_INK } from "./mz-ui.js";
+// 2026-12-12 a MOSSES flagship (기함) row: the floor marks it in its board rows (shared "hansol.mzBoard" rows[].flag)
+const isFlagRow = (r) => !!r?.address && (shared("hansol.mzBoard")?.rows ?? []).some((x) => x.flag && x.address === r.address);
 
 export const LEFT_PAD = 48, PANEL_W = 280, PANEL_STRIP_W = 36,PANEL_ROWS_MAX = 40;
 export const PANEL_FLASH_MS = 8000; // ★104 U12 a message under the heading stays 8 s
@@ -34,7 +36,7 @@ export function rowTags(W, r, o = {}) {
   // ★10 left: "⋯" only on the chosen row (o.more; default true = the old drawing). A row without it gives that width (BTN + gap) to the name. `acts` (hover / after "⋯") shows the pencil / trash instead.
   const more = o.more ?? true;
   const right = tui ? (acts ? [BTN] : []) : acts ? (o.ag ? [BTN, BTN] : [BTN]) : (more ? [BTN] : []);          // the pencil / trash, or the pale "⋯", or nothing
-  const left = [...(nest > 0 ? [14 * (nest - 1), 14] : []), isDraggable(r) ? 24 : 20, 16, 20, ...(r.kids > 0 ? [UI.hit] : []), ...(r.star ? [18] : [])];
+  const left = [...(nest > 0 ? [14 * (nest - 1), 14] : []), isDraggable(r) ? 24 : 20, 16, 20, ...(r.kids > 0 ? [UI.hit] : []), ...(r.star ? [18] : []), ...(isFlagRow(r) ? [44] : [])];
   const inner = W - 14 - 10, fixed = 14 + left.reduce((n, x) => n + x, 0) + right.reduce((n, x) => n + x, 0);
   const tags = [];
   if (r.merge) tags.push(["merge", 72]);
@@ -446,6 +448,7 @@ export class PanelPart {
         .child(div().flex_none().w(20).h(20).flex().items_center().justify_center().child(r.shell ? icon("terminal", 18, P.muted) : platformIcon({ app: r.app }, 18)))
         .when(!!fold, (e) => e.child(fold))
         .when(r.star, (e) => e.child(div().id(`pn-crown-${r.address}`).flex_none().w(18).h(18).flex().items_center().justify_center().child(icon("crown", 16, "#e0a90f")))) // ★106-4 a crown on the leader's row (a leader = has workers: the floor's gold ring)
+        .when(isFlagRow(r), (e) => e.child(h_flex().id(`pn-flag-${r.address}`).flex_none().h(16).px(5).gap(3).items_center().rounded(3).bg(FLAG_C).child(icon("crown", 10, FLAG_INK)).child(div().text_size(10.5).font_weight(700).text_color(FLAG_INK).child("기함"))))
         .child(ren ? inlineRename(`rn-${r.address}`, ren.state, (cx2) => this.doRename(a, cx2), (cx2) => { this.renaming = null; cx2.notify(); }, TXT.body)
           : (() => { const ln = listName(r, tg); // 25th L5: "Claude Code（Opus 5.5）" -> the name, then "Opus 5.5" as a pale word (dropped when the room is short); L4: a tidy cut
             return ln.model ? h_flex().id(`pn-name-${r.key}`).flex_1().min_w(0).gap(6).items_center().child(div().flex_none().text_size(mz ? 13.5 : TXT.body).text_color(P.ink).child(ln.text))

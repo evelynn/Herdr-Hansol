@@ -7,8 +7,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, notify, layout, closeOverlay, exec, home, nextCommand, openOverlay, panes, props, readTextFile, run,
-  setAgentOrder, setShared, spaces, shared, theme, watchFolder, window as herdrWindow, writeTextFile } from "herdr"; // 13th: herdr's `window` is the title-bar function; the gpui `window` (viewport_size) is globalThis.window — never import it bare
-import { isGenericTitle, applyLaunchKinds } from "./actions.js";
+  setAgentOrder, setShared, spaces, shared, terminals, theme, watchFolder, window as herdrWindow, writeTextFile } from "herdr"; // 13th: herdr's `window` is the title-bar function; the gpui `window` (viewport_size) is globalThis.window — never import it bare
+import { isGenericTitle, applyLaunchKinds, islandOf } from "./actions.js";
 import { withDefaults, problemText } from "./config-defaults.js";
 import { RAD, STATES, STATE, SHELL_STATE, answeredView, LONG_IDLE_MS, ROOM, REFRESH_MS, P, dot, chip, badge, ago, platform, platformIcon, blockedText, applyRoomTitles, applyColors, fmtMem, hasMem, CHIP_X, chipLeft, activityLabel, activityText } from "./common.js";
 import { ICON_DIR, icon } from "./icons.js";
@@ -43,7 +43,7 @@ class AgentHud extends View {
     this.observed = {};
     this.size = { width: 1200, height: 600 };
     const role = props()?.role ?? "board";
-    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); if (isMz()) setShared("hansol.chatEnabled", { on: false }); } // (MOSSES: the cluster view, no answer lock left over; no chat tab, its header button is gone 2026-12-04)
+    if (role === "office") { setShared("hansol.terminalWindows", {}); setShared("hansol.mzView", { key: null, at: Date.now() }); setShared("hansol.mzAnswered", {}); setShared("hansol.mzReportWin", { ...(shared("hansol.mzReportWin") ?? {}), id: null }); if (isMz()) setShared("hansol.chatEnabled", { on: false }); } // (MOSSES: the cluster view, no answer lock left over; no chat tab, its header button is gone 2026-12-04)
     if (role === "state-list" && isMz()) cx.timer.after(40, (c) => c.notify()); // (MOSSES: a second draw, so the list appears)
     if (role === "pane" || role === "confirm" || role === "move" || role === "pick-head" || role === "state-list" || role === "color-menu") return;
     if (role === "inbox") { // ★106 ② (detail.js). 13th B4: the inbox window read no collector state, so items() lacked parent_id and a child handed back to its parent still counted as 報告あり (chip 3 vs inbox 4): read the feed like the head does
@@ -56,7 +56,7 @@ class AgentHud extends View {
     if (role === "rchat") return this.initRegionChat(cx); // ★103-3 (region.js; rhead / rtree take the default path below)
     if (role === "launch") return this.initLaunch(cx);
     if (role === "room-new") return this.initRoomNew(cx);
-    if (role === "terminal-window-head" || role === "terminal-window-grip" || role === "terminal-window-edge" || role === "terminal-resize-surface") return;
+    if (role === "terminal-window-head" || role === "terminal-window-grip" || role === "terminal-window-edge" || role === "terminal-resize-surface" || role === "report") return;
     if (role === "chat" || role === "chat-body" || role === "chat-input" || role === "chat-approve") return this.initChat(cx);
     if (role === "agent-menu") return;
     if (role === "tui-prompt") return this.initTuiPrompt(cx); // ★74-3 (panel.js)
@@ -197,8 +197,12 @@ class AgentHud extends View {
 
   // The collector's view, with Herdr App agents' live status laid over it.
   items() {
-    const list = (this.feed.state?.agents ?? []).map((a) => ({ ...a }));
+    let list = (this.feed.state?.agents ?? []).map((a) => ({ ...a }));
     const live = this.demo() ? [] : agents();
+    if (!this.demo()) { // 2026-12-15 the collector's list is 7-13 s old: a terminal closed since is gone at once (an order went to a closed flagship). One running in no pane stays; the core's list empty: not read yet
+      const on = new Set(live.map((n) => n.address)), off = (a) => a.source === "app" && !on.has(a.address), core = list.some(off) ? terminals() : [];
+      if (core.length) { const run = new Set(core.filter((t) => t.state === "live").map((t) => t.address)); list = list.filter((a) => !off(a) || run.has(a.address)); }
+    }
     for (const n of live) { // demo: made-up agents only, no live overlay
       let a = list.find((x) => x.source === "app" && x.address === n.address);
       if (!a) {
@@ -209,6 +213,7 @@ class AgentHud extends View {
       }
       Object.assign(a, { status: n.status, title: n.title || a.title, space: n.space_name, tab: n.tab_name, program: n.program, live: true, pane: n.pane || null, // (★68-2: a pane to park before a move)
         name: this.displayName(a, n) ?? this.appName(n, live) }); // the same name as the Agents list shows; ★96-3 labels.display first
+      if (!a.island && n.space_name) [a.island, a.island_title] = islandOf(n.space_name); // 2026-12-15 not collected yet: its space is known already (it was a planet of its own until then)
       const dn = this.dispNow?.get(a.address); if (dn && a.labels?.display === dn) this.dispNow.delete(a.address); // the collector has caught up
     }
     // Four states only: anything else (TUI "unknown") is idle, flagged with "?".
@@ -253,6 +258,7 @@ class AgentHud extends View {
     if (role === "terminal-window-grip") return terminalWindowGrip();
     if (role === "terminal-window-edge") return terminalWindowEdge();
     if (role === "terminal-resize-surface") return terminalResizeSurface(this);
+    if (role === "report") return this.mzReportView(cx); // 2026-12-15 the REPORT window (mosses.js)
     if (role === "pane") return this.paneHeader();
     if (role === "chat") return this.chatView();
     if (role === "detail") return this.detailView();
@@ -318,7 +324,7 @@ class AgentHud extends View {
     const bw = this.bandW ?? 1920, narrow = bw < 1500, tight = bw < 1250;
     // Pressing a count writes "hansol.pick": Office selects that state's first person, Board lights the column.
     // ★103-2 (2nd): 1 person -> straight to them; 2+ -> a list under the chip (name, room, time in that state); pick one -> that person. Click outside / Esc closes (popup).
-    if (this.isMosses()) return this.mzBand(list, { members, narrow, tight, states: [...STATES, SHELL_STATE], caret: (n) => (showCaret(n) ? CARET : ""), // 2026-11-26 the MOSSES band (mosses.js)
+    if (this.isMosses()) return this.mzBand(list, { members, states: [...STATES, SHELL_STATE], caret: (n) => (showCaret(n) ? CARET : ""), // 2026-11-26 the MOSSES band (mosses.js)
       sw: props()?.switch ? this.viewSwitch(t, tight) : null, win: props()?.buttons && herdrWindow().buttons ? this.windowButtons(t) : null });
     const pill = (st) => {
       const n = count(st.key), cur = shared("hansol.pick");

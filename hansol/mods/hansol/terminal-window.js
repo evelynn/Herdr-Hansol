@@ -23,7 +23,7 @@ const EDGE_W = 1;
 const windowTerminals = new Set(); // terminals a window has drawn: a model pane (pane set) or other terminal with the keyboard is not a window's
 const keyboardAt = () => { try { const f = focused(); return f?.terminal && !f.pane && windowTerminals.has(f.terminal) ? f.terminal : null; } catch { return null; } };
 let seenKey, seenAt = 0; // the keyboard's terminal as last seen, and when it changed (seen on a render: focus changes re-render)
-const selectWindow = (address) => { if (address) setShared("hansol.termSel", { address, at: Date.now() }); };
+export const selectWindow = (address) => { if (address) setShared("hansol.termSel", { address, at: Date.now() }); };
 const selectedWindow = () => {
   const k = keyboardAt(), sel = shared("hansol.termSel");
   if (k !== seenKey) { seenKey = k; seenAt = Date.now(); }
@@ -52,12 +52,29 @@ const outline = (el, address, end) => { const c = edgeColour(address); if (!c) r
     .child(div().absolute().left(0).top(0).bottom(0).w(EDGE_W).bg(c)).child(div().absolute().right(0).top(0).bottom(0).w(EDGE_W).bg(c)); };
 export function terminalWindowEdge() { const p = props() ?? {}; return div().size_full().bg(edgeColour(p.address) ?? P.paper); }
 
+// 2026-12-15 (user) the combined reports in the same window as an agent's terminal (head, outline, corner): its "address" is REPORT, its middle the mod's role "report" (mosses.js mzReportView).
+export const REPORT = "report";
+const isReport = (address) => address === REPORT, minSize = (address) => (isReport(address) ? { w: 420, h: 360 } : { w: 360, h: 260 });
+const reportWin = () => shared("hansol.mzReportWin") ?? {}; // { id: the open window, key: its name (Herdr keeps its place by it), width, height: once the person sized it }
+export const reportOn = () => !!reportWin().id;
+/** size: dragged by the corner (kept for the next time); fresh: the default size and place again. */
+export function openReportWindow(size = null, fresh = false) {
+  const was = reportWin(), d = shared("hansol.terminalDefaultSize") ?? {}, vp = globalThis.window?.viewport_size?.(), side = Math.min(Number(d.width) || 900, Number(d.height) || 720, vp?.width ? vp.width - 32 : 1600, vp?.height ? vp.height - 32 : 1100); // (a square: the shorter side of the terminals' default)
+  const kept = size ?? (fresh || !was.width ? null : { width: was.width, height: was.height }), key = fresh || !was.key ? `hansol-report-${Date.now()}` : was.key; if (fresh && was.id) closeOverlay(was.id);
+  const { at: _at, ...spec } = terminalWindowSpec(REPORT, "통합 보고서", kept?.width ?? side, kept?.height ?? side, key), id = openOverlay(spec); // (no place given: where it was dropped, else the middle)
+  selectWindow(REPORT); setShared("hansol.mzReportWin", { id, key, ...(kept ?? {}) });
+}
+export function closeReportWindow() {
+  const { id, ...rest } = reportWin(); if (id) closeOverlay(id); setShared("hansol.mzReportWin", rest);
+  if (shared("hansol.termSel")?.address === REPORT) setShared("hansol.termSel", null);
+}
+
 const GRIP_H = 12; // the resize strip under the terminal (was 22): the terminal keeps the 10 px
 
 export function terminalWindowSpec(address, name, width = 900, height = 720, key, place) {
   const vp = globalThis.window?.viewport_size?.();
-  const w = Math.max(360, Math.min(1600, vp?.width ? vp.width - 32 : 1600, Number(width) || 900));
-  const h = Math.max(260, Math.min(1100, vp?.height ? vp.height - 32 : 1100, Number(height) || 720));
+  const least = minSize(address), w = Math.max(least.w, Math.min(1600, vp?.width ? vp.width - 32 : 1600, Number(width) || 900));
+  const h = Math.max(least.h, Math.min(1100, vp?.height ? vp.height - 32 : 1100, Number(height) || 720));
   const hash = [...String(address)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
   const at = vp?.width > 0 && vp?.height > 0 ? {
     x: Math.max(0, Math.min(vp.width - w, 40 + (hash % 5) * 55)),
@@ -69,7 +86,7 @@ export function terminalWindowSpec(address, name, width = 900, height = 720, key
       { type: "block", size: { px: 48 }, content: { mod: "hansol", props: { role: "terminal-window-head", address, name, width: w, height: h } } },
       { type: "row", children: [ // thin strips at the sides: the outline's sides when this window is the active one
         { type: "block", size: { px: EDGE_W }, content: { mod: "hansol", props: { role: "terminal-window-edge", address } } },
-        { type: "block", content: { terminal: address } },
+        { type: "block", content: isReport(address) ? { mod: "hansol", props: { role: "report", width: w, height: h } } : { terminal: address } },
         { type: "block", size: { px: EDGE_W }, content: { mod: "hansol", props: { role: "terminal-window-edge", address } } },
       ] },
       { type: "block", size: { px: isMosses() ? 26 : GRIP_H }, content: { mod: "hansol", props: { role: "terminal-window-grip", address, name, width: w, height: h } } },
@@ -129,6 +146,11 @@ export function terminalWindowHead() {
     if (kind === "grid") return el.child(pp(PathBuilder.stroke(1).add_polygon(box(0, 0, 7, 5.5), true).add_polygon(box(9, 0, 7, 5.5), true).add_polygon(box(0, 7.5, 7, 5.5), true).add_polygon(box(9, 7.5, 7, 5.5), true), INK));
     return el.child(pp(PathBuilder.stroke(1.4).add_polygon([[10, 8], [20, 18]], false).add_polygon([[20, 8], [10, 18]], false), kind === "close" ? "#f0a0ac" : INK)); };
   const sep = () => div().flex_none().w(1).h(16).bg(tn("#8fb4d82e"));
+  const bar = () => h_flex().id("terminal-window-head").relative().on_mouse_down("left", () => selectWindow(address)).size_full().px(mz ? 14 : 12).gap(6).items_center().bg(mz ? (isActive(address) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
+    .when(!mz, (el) => el.border_b(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).bottom(0).h(1).bg(RULE)));
+  if (isReport(address)) return outline(bar().gap(12).tooltip("제목 표시줄을 끌어 창 이동 · 더블클릭: 기본 크기·위치").on_click((e) => { if (e.click_count >= 2) openReportWindow(null, true); })
+    .child(cutTag("REPORT", NEON, 22, undefined, isActive(address))).child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(600).text_color(mz ? tn("#f2f7fd") : T.ink).child(p.name))
+    .child(button("terminal-close", mz ? icon("close") : "×", "창 닫기", closeReportWindow)), address, "top");
   const activity = (shared("hansol.activities") ?? {})[address] ?? {};
   const agent = agents().find((a) => a.address === address);
   const pane = panes().find((item) => item.terminal === address);
@@ -157,8 +179,7 @@ export function terminalWindowHead() {
       });
       cx.notify();
     }).child(div().relative().child(label));
-  return outline(h_flex().id("terminal-window-head").relative().on_mouse_down("left", () => selectWindow(address)).size_full().px(mz ? 14 : 12).gap(6).items_center().bg(mz ? (isActive(address) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
-    .when(!mz, (el) => el.border_b(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).bottom(0).h(1).bg(RULE)))
+  return outline(bar()
     .tooltip("제목 표시줄을 끌어 창 이동 · 더블클릭: 제목 변경")
     .on_click((e, cx) => { if (e.click_count >= 2 && renaming?.address !== address) { renaming = { address, state: renameState(termTitle(address) || autoTitle) }; cx.notify(); } })
     .when(mz, (el) => { const tab = shared("hansol.mzUnits")?.[address]; // (MOSSES) the work first, then who and where: as the name plates on the floor
@@ -207,7 +228,7 @@ export function terminalWindowGrip() {
   const lines = () => globalThis.window.paint_path(PathBuilder.stroke(1.2).add_polygon([[22, 8], [8, 22]], false).add_polygon([[22, 13], [13, 22]], false).add_polygon([[22, 18], [18, 22]], false).build(), P.blue + "b0").absolute().left(0).top(0).w(26).h(26);
   return outline(h_flex().id("terminal-window-grip").relative().on_mouse_down("left", () => selectWindow(String(p.address ?? ""))).size_full().justify_end().items_center().bg(mz ? (isActive(String(p.address ?? "")) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
     .when(!mz, (el) => el.border_t(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).top(0).h(1).bg(RULE)))
-    .when(mz, (el) => el.child(info()))
+    .when(mz && !isReport(p.address), (el) => el.child(info()))
     .child(div().id("terminal-resize").relative().w(mz ? 26 : 36).h_full().cursor_nwse_resize().text_color(T.muted).text_size(11)
       .tooltip("오른쪽 아래 모서리를 끌어 크기 조절").flex().items_center().justify_center().child(mz ? lines() : "◢")
       .on_mouse_down("left", (e, cx) => {
@@ -222,17 +243,17 @@ export function terminalWindowGrip() {
 }
 
 export function terminalResizeSurface(host) {
-  const p = props() ?? {}, pos = host.terminalResizePoint ?? { x: p.startX, y: p.startY };
+  const p = props() ?? {}, pos = host.terminalResizePoint ?? { x: p.startX, y: p.startY }, least = minSize(p.address);
   const size = (point) => ({
-    width: Math.max(360, Number(p.width) + point.x - Number(p.startX)),
-    height: Math.max(260, Number(p.height) + point.y - Number(p.startY)),
+    width: Math.max(least.w, Number(p.width) + point.x - Number(p.startX)),
+    height: Math.max(least.h, Number(p.height) + point.y - Number(p.startY)),
   });
   const current = size(pos);
   return div().id("terminal-resize-surface").relative().size_full().bg("#00000020").cursor_nwse_resize()
     .on_mouse_move((e, cx) => { host.terminalResizePoint = e.position; cx.notify(); })
     .on_mouse_up("left", (e, cx) => {
       cx.stop_propagation(); const next = size(e.position); host.terminalResizePoint = null;
-      closeOverlay(p.overlay); openTerminalWindow(p.address, p.name, next.width, next.height);
+      closeOverlay(p.overlay); if (isReport(p.address)) openReportWindow(next); else openTerminalWindow(p.address, p.name, next.width, next.height);
     })
     .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); host.terminalResizePoint = null; closeOverlay(p.overlay); })
     .child(div().absolute().left(Math.max(0, pos.x + 10)).top(Math.max(0, pos.y + 10)).px(8).py(4).rounded(6)

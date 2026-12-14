@@ -1,8 +1,9 @@
 # The MOSSES layout's pictures (hansol/mods/hansol/mosses/): run once, the output is committed.
-#   python -X utf8 hansol/tools/mosses-assets.py
+#   python -X utf8 hansol/tools/mosses-assets.py          (all but the ships' own pictures, ship-<n>-0..4: cut from the design sheet)
+#   python -X utf8 hansol/tools/mosses-assets.py ships    (only ship-<n>-5, ship-<n>-6 and the outlines mosses-ships.js, from ship-<n>-0)
 # All pictures are made here from noise and geometry (no outside artwork): deep space, a star layer, eight planets, glows, the carrier's
 # schematic, and the SVG masks that turn. The Herdr window (GPUI) has no blur or radial gradient of its own, so the soft light is in the pictures.
-import math, os
+import math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -307,6 +308,69 @@ def moon(name, seed, tint):
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, name), optimize=True)
 
 
+# ---- a flagship waiting for a decision: an amber line round the ship's outside with a soft light beyond it, the ship itself left clear.
+# (its colour: STATE_COLOUR.blocked, mosses-model.js) SHIP_PAD: the margin on each side (mosses.js SHIP_PAD draws it that much further out). The line is 2 px as drawn, whatever the ship's scale there (shipBox).
+SHIP_PAD = 20
+def trace(m):
+    """The outer edge of the mask m (its topmost part) as a closed run of pixel corners, clockwise."""
+    y, x = np.argwhere(m)[0]
+    p, d, out = (int(x), int(y)), (1, 0), []
+    while not out or p != out[0]:
+        out.append(p)
+        r = (-d[1], d[0])  # its right hand: the mask is kept there
+        cell = lambda s: m[p[1] + (d[1] + s * r[1] - 1) // 2, p[0] + (d[0] + s * r[0] - 1) // 2]
+        d = (-r[0], -r[1]) if cell(-1) else d if cell(1) else r
+        p = (p[0] + d[0], p[1] + d[1])
+    return np.array(out, np.float64)
+
+
+SHIP_LINE_N = 128  # points of a ship's outline, the same way apart (the light at work runs at one speed)
+def ship_line(big, Q):
+    """The middle of the amber line's outer edge, 2 px as drawn off the ship, in the ship picture's own pixels."""
+    e = trace(big)
+    part = Image.new("1", big.shape[::-1])
+    ImageDraw.Draw(part).polygon([tuple(q) for q in e], fill=1)
+    assert (np.asarray(part) & big).sum() > 0.995 * big.sum(), "the ship is in more than one part: its outline would miss some"
+    g = np.exp(-0.5 * (np.arange(-24, 25) / 6) ** 2)  # the pixel steps smoothed away (1.5 px of the picture)
+    e = np.stack([np.convolve(np.r_[c[-24:], c, c[:24]], g / g.sum(), "valid") for c in e.T], 1)
+    at = np.r_[0, np.cumsum(np.hypot(*(np.roll(e, -1, 0) - e).T))]
+    e = np.vstack([e, e[:1]])
+    want = np.arange(SHIP_LINE_N) / SHIP_LINE_N * at[-1]
+    return np.stack([np.interp(want, at, c) for c in e.T], 1) / Q - SHIP_PAD
+
+
+def ship_alerts():
+    lines = []
+    Q = 4  # worked at 4 times the size, so the line's edge is smooth
+    for n in range(1, 8):
+        a = Image.open(os.path.join(OUT, "ship-%d-0.png" % n)).getchannel("A")
+        w, h = a.width + 2 * SHIP_PAD, a.height + 2 * SHIP_PAD
+        s = min(125 / a.width, 56 / a.height) * 0.96
+        full = Image.new("L", (w, h))
+        full.paste(a, (SHIP_PAD, SHIP_PAD))
+        sil = full.resize((w * Q, h * Q), Image.BICUBIC).point(lambda v: 255 if v > 110 else 0)
+        ImageDraw.floodfill(sil, (0, 0), 128)  # the outside: holes within the ship get no line
+        ship = np.asarray(sil) != 128
+        r, big = 2 / s * Q, np.zeros_like(ship)
+        for dy in range(-math.ceil(r), math.ceil(r) + 1):
+            for dx in range(-math.ceil(r), math.ceil(r) + 1):
+                if dx * dx + dy * dy <= r * r:
+                    big |= np.roll(ship, (dy, dx), (0, 1))
+        lines.append(ship_line(big, Q))
+        light = np.clip(blur(big.astype(np.float32), 2.4 / s * Q) * 1.1, 0, 0.6)
+        alpha = np.where(ship, 0, np.where(big, 1, light)).astype(np.float32)
+        alpha = np.asarray(Image.fromarray((alpha * 255).astype(np.uint8)).resize((w, h), Image.BOX), np.float32)
+        for f, c in (5, "#ffbf4d"), (6, "#27AE60"):  # waiting for a decision, done (STATE.done in common.js)
+            save(np.dstack([np.full((h, w, 3), hx(c), np.float32), alpha]), "ship-%d-%d.png" % (n, f), optimize=True)
+    with open(os.path.join(OUT, "..", "mosses-ships.js"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("// Made by tools/mosses-assets.py (ships): do not edit. Each flagship's outline, 2 px as drawn outside ship-<n>-0.png, in that picture's pixels: %d points the same\n// way apart, clockwise, closed (the last joins the first). The light of a flagship at work runs along it (mosses.js shipNeon).\nexport const SHIP_LINES = [\n" % SHIP_LINE_N)
+        f.writelines("  [%s],\n" % ",".join("[%g,%g]" % tuple(q) for q in np.round(l, 1) + 0.0) for l in lines)
+        f.write("];\n")
+
+
+if sys.argv[1:] == ["ships"]:
+    ship_alerts()
+    sys.exit()
 space()
 limb()
 starlayer()
@@ -318,4 +382,5 @@ svgs()
 for k, c in {"working": "#35c6dc", "blocked": "#ff9d3a", "done": "#3fd47f", "idle": "#9fb0c8", "shell": "#b59cff", "white": "#ffffff", "blue": "#4f9dff"}.items():
     glow("glow-%s.png" % k, c)
 glow("glow-nebula.png", "#da91bb", size=96)
+ship_alerts()
 print("ok", sorted(os.listdir(OUT)))

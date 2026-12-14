@@ -5,13 +5,15 @@
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared } from "herdr";
-import { themeFor, toneOf } from "./mosses-model.js";
+import { themeFor, toneOf, cacheGet } from "./mosses-model.js";
 
 export const R_OUT = 10, R_IN = 6;
 // A window: its body (the terminal's background too: layouts/hansol.json colors.background) is the panels' colour, its head and foot a step above;
 // a selected window's head and foot carry a 6% neon fill. WORK: working, lit (STATE.working.color is a dark teal: too dim on the dark plates).
 // 2026-12-10 colour themes: these follow the chosen theme (mzTheme), so they are `let`: importers read the current value.
 export let NEON, NEON_FILL, LINE, RULE, WORK, WIN_BG, WIN_HEAD, WIN_HEAD_SEL;
+// 2026-12-12 the flagship (기함): magenta, apart from the theme neon and the state colours. On the dark glass about 8:1; its badge: FLAG_INK on FLAG_C, about 8.5:1
+export const FLAG_C = "#ff7ad9", FLAG_INK = "#1a0614";
 const KO = "Malgun Gothic";
 export const isMz = () => { try { return ["mosses", "terminal"].includes(shared("hansol.layout")); } catch { return false; } };
 
@@ -49,7 +51,8 @@ const paint = (path, colour) => globalThis.window.paint_path(path, colour);
 // 2026-12-02 built paths kept by shape: the same plates and lines are drawn on every refresh, and building a path costs more than painting it.
 // key: the shape (its kind and sizes, never its colour); make: () => a PathBuilder. (Cleared when it grows: a turned plane makes a new shape per frame.)
 const BUILT = new Map();
-export const shape = (key, make) => { let p = BUILT.get(key); if (!p) { if (BUILT.size > 600) BUILT.clear(); p = make().build(); BUILT.set(key, p); } return p; };
+export const SHAPES = { built: 0, ms: 0 }; // (hansol.mosses:stat: paths built and the time it took)
+export const shape = (key, make) => cacheGet(BUILT, key, () => { const t0 = Date.now(), p = make().build(); SHAPES.built++; SHAPES.ms += Date.now() - t0; return p; }, 600);
 export const cutBox = (w, h, c) => [[c, 0.5], [w - 0.5, 0.5], [w - 0.5, h - c], [w - c, h - 0.5], [0.5, h - 0.5], [0.5, c]];
 // A fixed-size cut plate (fill + 1 px line); the caller adds its content (absolute) on top.
 export const cutPlate = (w, h, c, fill, line) => {
