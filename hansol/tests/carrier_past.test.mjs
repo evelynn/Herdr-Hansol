@@ -6,7 +6,7 @@ import { world } from "./mosses-load.mjs";
 async function drawer(orders, sys = "Alpha") {
   const w = await world(); w.SHARED.set("hansol.mzOrders", orders); w.SHARED.set("hansol.mzCarrier", { sys: "app:" + sys }); w.SHARED.set("hansol.mzScreen", "carrier");
   const draw = async () => { w.LOG.on = []; await w.run(0.5); const els = w.LOG.on; w.LOG.on = null; const texts = els.flatMap((e) => e.text), ids = els.map((e) => String(e.id ?? ""));
-    return { texts, dots: (i) => ids.filter((x) => x.startsWith(`mz-cv-d-${i}-`)).length, rows: ids.filter((x) => /^mz-cv-o-[od]\d+$/.test(x)), has: (id) => ids.includes(id), press: (id) => els.find((e) => e.id === id).click({}, { stop_propagation() {}, notify() {} }), about: (t) => texts.filter((x) => x.includes(t)) }; };
+    return { els, texts, dots: (i) => ids.filter((x) => x.startsWith(`mz-cv-d-${i}-`)).length, rows: ids.filter((x) => /^mz-cv-o-[od]\d+$/.test(x)), has: (id) => ids.includes(id), press: (id) => els.find((e) => e.id === id).click({}, { stop_propagation() {}, notify() {} }), about: (t) => texts.filter((x) => x.includes(t)) }; };
   return { ...w, draw };
 }
 const order = (at, text, mark) => ({ at, text, ...(mark ? { mark } : {}) }), done = (at, text) => order(at, text, "done");
@@ -36,5 +36,15 @@ test("지난 지령 unfolded: folded again when the drawer is opened anew, anoth
     (await open()).press("mz-cv-dkeep"); let d = await w.draw(); assert.deepEqual([d.rows, d.has("mz-cv-past")], [[], false]); assert.deepEqual(w.SHARED.get("hansol.mzOrders")["app:Alpha"].map((o) => o.mark), ["keep", "keep"], "the record stays");
     w.SHARED.set("hansol.mzOrders", { ...past, "app:Alpha": [...w.SHARED.get("hansol.mzOrders")["app:Alpha"], done(9, "새로 끝난 일")] }); assert.deepEqual((await w.draw()).rows, [], "one done later does not come up by itself");
     d = await open(); d.press("mz-cv-reopen-0"); d = await w.draw(); assert.deepEqual(d.rows, ["mz-cv-o-o0"], "back in progress");
+  } finally { w.end(); }
+});
+
+test("the drawer is as tall as what it holds, up to the floor's bottom; only its lower part gives way and scrolls", async () => {
+  const w = await drawer({ "app:Alpha": [order(1, "하는 일")] }); try {
+    for (const [at, y, most] of [[null, 16, 972], [{ x: 100, y: 300 }, 300, 688]]) { w.SHARED.set("hansol.mzDrawerAt", at);
+      const { els } = await w.draw(), el = (id) => els.find((e) => e.id === id).did, box = el("mz-cv"), low = el("mz-cv-unfold");
+      assert.deepEqual([box.top, box.max_h, box.h], [[y], [most], undefined], at ? "dragged" : "docked");
+      assert.ok(low.flex_initial && low.overflow_y_scroll && !low.flex_1); assert.deepEqual(low.min_h, [0]);
+      for (const id of ["mz-cv-head", "mz-cv-p-0", "mz-cv-p-1"]) assert.ok(el(id).flex_none, id + " is never cut"); }
   } finally { w.end(); }
 });

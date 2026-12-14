@@ -60,19 +60,32 @@ test("turning moves the stars and keeps them apart", () => {
   const Ps = homes(3), a = clusterRooms(Ps, 0, T, 1400, 900, sizes(3), HUB(1400)), b = clusterRooms(Ps, 1.2, T, 1400, 900, sizes(3), HUB(1400));
   assert.ok(a.some((r, i) => Math.abs(r.x - b[i].x) > 40), "a turn moves the rooms");
   for (const yaw of [0.7, 1.6, -2]) { const R = clusterRooms(homes(6), yaw, T, 1440, 940, sizes(6), HUB(1440));
-    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) assert.ok(overlap(core(R[i]), core(R[j])) === 0); }
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) assert.ok(Math.hypot(...planet(R[i]).map((v, k) => v - planet(R[j])[k])) >= 85 * R[i].f - 1e-6); }
 });
 
-test("clusterDrop: a star lands where it is let go, the others stay; never on the carrier", () => {
-  const [W, H] = SCENES[0], Ps = auto(3), R = clusterRooms(Ps, 0, T, W, H, sizes(3), HUB(W)), r = R[1], free = (c) => R.every((q, i) => i === 1 || overlap(core(q), core({ x: c[0] - r.w / 2, y: c[1] - r.h / 2, w: r.w, h: r.h })) === 0) && overlap(core({ x: c[0] - r.w / 2, y: c[1] - r.h / 2, w: r.w, h: r.h }), hubBox(R, W)) === 0;
-  const to = [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => [r.w / 2 + 4 + a * (W - r.w - 8), r.h / 2 + 4 + b * (H - r.h - 8)]).find(free); // (the ring is tight: a free place off it)
-  assert.ok(to, "a free place");
-  const P = clusterDrop(Ps, 1, ...to, 0, T, W, H, sizes(3), HUB(W)), R2 = clusterRooms(Ps.map((q, i) => (i === 1 ? P : q)), 0, T, W, H, sizes(3), HUB(W));
-  assert.ok(Math.hypot(R2[1].x + R2[1].w / 2 - to[0], R2[1].y + R2[1].h / 2 - to[1]) < 40, "near the drop point");
-  R2.forEach((q, i) => { if (i !== 1) assert.ok(Math.hypot(q.x - R[i].x, q.y - R[i].y) < 1, "room " + i + " moved"); });
-  const on = clusterDrop(Ps, 0, R.carrier[0] - SZ[2], R.carrier[1] - SZ[3], 0, T, W, H, sizes(3), HUB(W)), R3 = clusterRooms(Ps.map((q, i) => (i === 0 ? on : q)), 0, T, W, H, sizes(3), HUB(W));
-  assert.ok(overlap(core(R3[0]), hubBox(R3, W)) === 0, "dropped on the carrier: pushed off it");
-  const far = clusterDrop(Ps, 1, 99999, -99999, 0, T, W, H, sizes(3), HUB(W)); assert.ok(far.every(Number.isFinite));
+test("manual drops can cover a name plate or the carrier home without moving or scaling other rooms", () => {
+  const [W, H] = SCENES[0], args = [0, T, W, H, sizes(3), HUB(W)], home = clusterRooms(auto(3), ...args);
+  for (const [x, y] of [[home[1].x + 495, home[1].y + 126], home.carrier]) {
+    const Ps = auto(3);
+    Ps[0] = clusterDrop(Ps, 0, x - SZ[2], y - SZ[3], ...args);
+    const rooms = clusterRooms(Ps, ...args), [px, py] = planet(rooms[0]);
+    assert.ok(Math.hypot(px - x, py - y) < 1e-6);
+    assert.equal(rooms[0].f, home[0].f);
+    assert.deepEqual(rooms.slice(1), home.slice(1));
+  }
+  assert.ok(clusterDrop(auto(3), 1, 99999, -99999, ...args).every(Number.isFinite));
+});
+
+test("body collision moves only the dropped planet, including at a narrow edge", () => {
+  for (const [W, H, n] of [[1440, 940, 3], [560, 940, 3], [800, 940, 12]]) {
+    const args = [0, T, W, H, sizes(n), HUB(W)], Ps = auto(n), home = clusterRooms(Ps, ...args), r = home[1];
+    Ps[0] = clusterDrop(Ps, 0, r.x + r.w / 2, r.y + r.h / 2, ...args);
+    const rooms = clusterRooms(Ps, ...args), a = rooms[0], [x, y] = planet(a);
+    assert.deepEqual(rooms.slice(1), home.slice(1));
+    assert.equal(a.f, r.f);
+    assert.ok(a.x >= -1e-6 && a.y >= -1e-6 && a.x + a.w <= W + 1e-6 && a.y + a.h <= H + 1e-6);
+    assert.ok(Math.abs(Math.hypot(x - planet(r)[0], y - planet(r)[1]) - 85 * r.f) < 1e-6);
+  }
 });
 
 test("a narrow tall scene: a column, so the names stay readable (not side by side and small)", () => {

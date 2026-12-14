@@ -277,15 +277,16 @@ function colFit(n, W, H, sizes, hb) {
   }
   return null;
 }
+const PLANET_RADIUS = 42.5; // CL.R in mosses.js, before scaling.
 /** The rooms of stars Ps at yaw / T in a W x H scene round the carrier. sizes[i] = [w, h, ax, ay]: what system i draws at full size, and its planet's offset
  *  from the box's centre (the planet is what sits on the ring). hub = the carrier's box [w, h] (none: no carrier), kept clear.
  *  Ps[i] null: its home in the shape the scene takes (the ring, or the column: ringFit).
- *  The carrier's own place (the person may drag it anywhere, 2026-12-12) changes nothing here: the rooms keep clear of its home, the ring's centre.
+ *  Only the automatic layout reserves the carrier's home.
  *  -> [{ x, y, w, h, f, d }] (top left, size, f = the scale, d = depth -1 far .. 1 near), .carrier = [x, y]: the ring's centre, the carrier's home, .shape ("ring" | "col").
- *  The homes (clusterHome) fit as they are; a star the person moved is pushed only as far as it meets another (or the carrier), then kept on the screen. */
+ *  Manual placements keep the automatic scale and avoid only other planet discs. */
 export function clusterRooms(Ps, yaw, T, W, H, sizes, hub = null) {
   if (!Ps.length) return Object.assign([], { carrier: [W / 2, H / 2] });
-  const R = ringFit(Ps.length, W, H, sizes, hub), cx = W / 2 + R.sx, cy = H / 2 + R.sy, base = Ps.map((P, i) => clusterView(P ?? homeOf(R, i, Ps.length), yaw, T)), Bd = Math.max(1e-3, ...base.map((q) => Math.abs(q.d)));
+  const R = ringFit(Ps.length, W, H, sizes, hub), cx = W / 2 + R.sx, cy = H / 2 + R.sy, base = Ps.map((_, i) => clusterView(homeOf(R, i, Ps.length), yaw, T)), Bd = Math.max(1e-3, ...base.map((q) => Math.abs(q.d)));
   const fixed = hub ? { cx, cy, w: hub[0], h: hub[1], k: 1 } : null;
   const keep = (o) => { o.cx = o.w >= W ? W / 2 : Math.max(o.w / 2, Math.min(W - o.w / 2, o.cx)); o.cy = o.h >= H ? H / 2 : Math.max(o.h / 2, Math.min(H - o.h / 2, o.cy)); };
   let out = [];
@@ -307,6 +308,39 @@ export function clusterRooms(Ps, yaw, T, W, H, sizes, hub = null) {
       out.forEach(keep);
     }
     if (!moved || shrink * 0.94 <= 0.3) break;
+  }
+  if (Ps.some((p) => p != null)) {
+    const f = out[0].f, gap = 2 * PLANET_RADIUS * f;
+    const placed = [];
+    const remember = (o, i) => placed.push([o.cx + (sizes[i][2] ?? 0) * f, o.cy + (sizes[i][3] ?? 0) * f]);
+    out.forEach((o, i) => { if (Ps[i] == null) remember(o, i); });
+    Ps.forEach((p, i) => {
+      if (p == null) return;
+      const q = clusterView(p, yaw, T), o = out[i], ax = (sizes[i][2] ?? 0) * f, ay = (sizes[i][3] ?? 0) * f;
+      o.cx = cx + q.h * R.rx - ax;
+      o.cy = cy + (q.v / T) * R.ry - ay;
+      o.d = Math.max(-1, Math.min(1, q.d / Bd));
+      keep(o);
+      const x = o.cx + ax, y = o.cy + ay;
+      const blocked = (px, py) => placed.some(([a, b]) => Math.hypot(px - a, py - b) < gap - 1e-6);
+      if (blocked(x, y)) {
+        // Try the radial projection first, then nearby points on the exclusion circles at walls or crowded drops.
+        let best = Infinity;
+        for (const [a, b] of placed) {
+          if (Math.hypot(x - a, y - b) > gap + best) continue;
+          for (let j = -1; j < 32; j++) {
+            const angle = j < 0 ? Math.atan2(y - b, x - a) : j * Math.PI / 16;
+            const px = a + gap * Math.cos(angle), py = b + gap * Math.sin(angle), dist = Math.hypot(px - x, py - y);
+            if (dist >= best || blocked(px, py)) continue;
+            const candidate = { ...o, cx: px - ax, cy: py - ay };
+            keep(candidate);
+            if (Math.hypot(candidate.cx + ax - px, candidate.cy + ay - py) > 1e-6) continue;
+            best = dist; o.cx = candidate.cx; o.cy = candidate.cy;
+          }
+        }
+      }
+      remember(o, i);
+    });
   }
   return Object.assign(out.map((o) => ({ x: o.cx - o.w / 2, y: o.cy - o.h / 2, w: o.w, h: o.h, f: o.f, d: o.d })), { carrier: [cx, cy], shape: R.shape ?? "ring" });
 }

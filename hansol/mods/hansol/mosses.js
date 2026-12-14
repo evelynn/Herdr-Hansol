@@ -154,6 +154,8 @@ function clusterGeom(ox, oy, np, k = 1) {
   return { k, cx0, cy0, lx0, lw: CL.LW * k, A1: CL.A1 * k, A2: CL.A2 * k, R: CL.R * k, IMG: CL.R * 3.2 * k, ply: cy0 - ((ph + (np > CL.PLATES ? 20 : 0)) * k) / 2, nx: ox + 6 * k, ny: oy };
 }
 // The cluster's view is fixed (2026-12-01, user): no zoom, no moving, no turning; a planet is dragged to another place, 자동 정렬 lays them out again.
+const MAIN_SIZES = [0.7, 0.85, 1, 1.25, 1.5, 2], MAIN_SIZE_KEY = "hansol.mzMainSize"; // 2026-12-15 (user) the middle picture's size in the cluster, as the person set it (1: carrierK's own); the planets keep off its usual box only, so they never move for it
+const SYS_FOLD = "hansol.mzSysFold", FOLD_W = 18, sysFold = (key) => { const all = { ...(shared(SYS_FOLD) ?? {}) }; if (all[key]) delete all[key]; else all[key] = true; setShared(SYS_FOLD, all); }; // 2026-12-15 (user) the planets folded in the cluster ({ key: true }, kept over a restart; AGENT STATUS has its own, hansol.mzFold); FOLD_W: the ▾ / ▸ before the name
 const CARRIER_KEY = "hansol.mzCarrierAt"; // 2026-12-12 where the person put the carrier in the cluster ([x, y]: shares of the scene, so a resize keeps it; null: the middle)
 const PLACE_KEY = "hansol.mzPlace2"; // 2026-11-27 where the person put each work space in the cluster ({ key: [X, Y, Z] }, kept between starts); 2 since 2026-12-12: in ring units round the carrier
 const SCENE = { on: false, w: 0, h: 0, bodies: [], hot: null, yaw: 0, tilt: TILT, ghosts: [], last: new Map(), fxUntil: 0 };
@@ -184,7 +186,6 @@ const stationLine = () => { const [h, s] = hueSat(NEON); return s >= 0.4 && (h >
 // for hover, 5 an amber outline for a decision waiting, 6 the same in green for a report: made from 0 by tools/mosses-assets.py, SHIP_PAD wider on every side), facing right; a work space keeps its ship (a hash of its name). The state: two lights blinking out of step at its nose and stern; a decision
 // waiting: that amber outline blinking round it, over a soft amber glow; done: the green one, slow and calm. Pictures only change by opacity (loops), nothing is built again by frame.
 // At work: a neon light running round its outline (shipNeon, drawn by MzMoons).
-const FLAG_W = 100; // (a ship's room by its system's name)
 const SHIP_W = 162, SHIP_HS = [72, 102, 66, 97, 93, 106, 77], SHIP_PAD = 20; // each picture's size (all as wide); SHIP_PAD: the margin round pictures 5 and 6
 const shipOf = (key) => { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0) % SHIP_HS.length; };
 const shipBox = (n, k) => { const s = Math.min(125 / SHIP_W, 56 / SHIP_HS[n]) * k; return [Math.round(SHIP_W * s), Math.round(SHIP_HS[n] * s)]; }; // at most 125 x 56 at k 1
@@ -389,13 +390,15 @@ class MzOrbit extends View {
       const crew = on.flatMap((so) => so.crew.filter((id) => at.get(id) && (!rests(id) || so.flow.some((e) => e.from === so.flag && e.to === id && ms - e.at < ORDERED_MS))).map((id) => [at.get(so.flag), at.get(id)]));
       if (crew.length) put(lines(crew), FLAG_C + LINK);
     }
-    const endOfId = (id) => { const p = at.get(id), f = SCENE.flagSpots?.find((s) => s.id === id); return f ? flagEnd(f, p) : moonEnd(...p, (SCENE.last.get(id)?.rr ?? 8) + LANE.ring); }; // where a beam lands (mz-fire.js): a flagship, or a satellite's state ring
+    const placeOf = (id) => at.get(id) ?? SCENE.folds?.get(id)?.slice(0, 2); // (a satellite of a folded planet is not drawn: what goes to it lands on the planet)
+    const endOfId = (id) => { const p = at.get(id), f = SCENE.flagSpots?.find((s) => s.id === id); if (!p) return moonEnd(...SCENE.folds.get(id)); return f ? flagEnd(f, p) : moonEnd(...p, (SCENE.last.get(id)?.rr ?? 8) + LANE.ring); }; // where a beam lands (mz-fire.js): a flagship, or a satellite's state ring
+    const endsOf = (ids) => [...new Map(ids.filter(placeOf).map((id) => [String(placeOf(id)), endOfId(id)])).values()]; // (one beam to a folded planet, however many of its satellites it is for)
     { SCENE.beams = (SCENE.beams ?? []).filter((bm) => ms - bm.at < BEAM_MS); // 2026-12-11 an order leaves the carrier, a report comes back to it, a message runs from moon to moon: drawn out with a bright head, then fading
       const flagOf = (id) => SCENE.flagSpots?.find((f) => f.id === id), hops = new Map(); // 2026-12-15 a flagship's order to its crew: the order scene's own last part (drawHop), one for all it sent at once
-      for (const bm of SCENE.beams) if (flagOf(bm.from) && bm.to !== CARRIER && at.get(bm.from) && at.get(bm.to)) { const k = `${bm.at}|${bm.from}`; hops.set(k, [...(hops.get(k) ?? []), bm]); }
-      for (const g of hops.values()) drawHop(putOn(el), lightOn(el), ms - g[0].at, flagEnd(flagOf(g[0].from), at.get(g[0].from)), g.map((bm) => endOfId(bm.to)), FLAG_C);
+      for (const bm of SCENE.beams) if (flagOf(bm.from) && bm.to !== CARRIER && at.get(bm.from) && placeOf(bm.to)) { const k = `${bm.at}|${bm.from}`; hops.set(k, [...(hops.get(k) ?? []), bm]); }
+      for (const g of hops.values()) drawHop(putOn(el), lightOn(el), ms - g[0].at, flagEnd(flagOf(g[0].from), at.get(g[0].from)), endsOf(g.map((bm) => bm.to)), FLAG_C);
       for (const bm of SCENE.beams) { if (hops.has(`${bm.at}|${bm.from}`) && bm.to !== CARRIER) continue;
-        const p0 = bm.from === CARRIER ? SCENE.carrier : at.get(bm.from), p1 = bm.to === CARRIER ? SCENE.carrier : at.get(bm.to); if (!p0 || !p1) continue;
+        const p0 = bm.from === CARRIER ? SCENE.carrier : placeOf(bm.from), p1 = bm.to === CARRIER ? SCENE.carrier : placeOf(bm.to); if (!p0 || !p1 || String(p0) === String(p1)) continue; // (the same: inside one folded planet)
         const f = (ms - bm.at) / BEAM_MS, e = easeOut(Math.min(1, f * 1.8)), hx = p0[0] + (p1[0] - p0[0]) * e, hy = p0[1] + (p1[1] - p0[1]) * e, o = 1 - clamp01((f - 0.55) / 0.45);
         put(PathBuilder.stroke(1.6).add_polygon([p0, [hx, hy]], false), bm.colour + alpha(0.75 * o));
         put(PathBuilder.fill().add_polygon(circle(hx, hy, 3.2, 12), true), tn("#ffffff") + alpha(o)); }
@@ -406,8 +409,8 @@ class MzOrbit extends View {
       const dot = (x, y, r, colour) => { const rr = Math.max(1, Math.round(r * 2) / 2); spot(shape(`fx-dot|${rr}`, () => PathBuilder.fill().add_polygon(circle(rr, rr, rr, 12), true)), colour, x, y, rr); };
       const ring = (x, y, r, colour) => { const rr = Math.max(2, Math.round(r)); spot(shape(`fx-ring|${rr}`, () => PathBuilder.stroke(1.4).add_polygon(circle(rr + 1, rr + 1, rr, 28), true)), colour, x, y, rr + 1); };
       if (c0 && SCENE.fires.length) { const M = 200; over = div().absolute().left(-M).top(-M).w(W + M * 2).h(H + M * 2); // (not cut at the scene's edge: in a system the carrier stands above it, on the title row)
-        for (const o of SCENE.fires) { const to = (o.to ? [o.to] : o.direct).filter((id) => at.get(id)).map(endOfId);
-          drawFire(putOn(over, M, M), lightOn(over, M, M), ((ms - o.at) / o.d) * FIRE_MS, { c0, R: (STATION_W * MAIN.k) / 2, to, crew: o.crew.filter((id) => at.get(id)).map(endOfId), busy: SCENE.flagSpots?.find((f) => f.id === o.to)?.st === "working", head: (ms % NEON_LAP) / NEON_LAP, neon: NEON, work: sc("working"), flag: FLAG_C }); } }
+        for (const o of SCENE.fires) { const to = endsOf(o.to ? [o.to] : o.direct);
+          drawFire(putOn(over, M, M), lightOn(over, M, M), ((ms - o.at) / o.d) * FIRE_MS, { c0, R: (STATION_W * MAIN.k) / 2, to, crew: endsOf(o.crew), busy: SCENE.flagSpots?.find((f) => f.id === o.to)?.st === "working", head: (ms % NEON_LAP) / NEON_LAP, neon: NEON, work: sc("working"), flag: FLAG_C }); } }
       SCENE.recalls = (SCENE.recalls ?? []).filter((o) => ms - o.at < o.d + o.g); // a flagship recalled (mzRecall): its outline flies home shrinking and fading, then the hub glows softly
       for (const o of c0 ? SCENE.recalls : []) { const t = ms - o.at; SCENE.fxUntil = Math.max(SCENE.fxUntil, ms + 50);
         if (t < o.d) { const p = t / o.d, e = p * p * (3 - 2 * p), u = 1 - e, qx = (o.x + c0[0]) / 2, qy = Math.min(o.y, c0[1]) - 60, x = u * u * o.x + 2 * u * e * qx + e * e * c0[0], y = u * u * o.y + 2 * u * e * qy + e * e * c0[1];
@@ -419,13 +422,13 @@ class MzOrbit extends View {
   }
 }
 
-// A folded work space of the status panel: how many in each state, and the one work that matters most (a press opens that agent, like its card). A decision waiting: amber.
+// A folded work space (the status panel's, a folded planet's): how many in each state, and the one work that matters most (a press opens that agent, like its card). A decision waiting: amber.
 const FOLD_LABEL = { shell: "셸 대기", idle: "대기" };
 const foldBox = (key, rows, open) => {
   const { counts, top } = foldSummary(rows), ask = top?.st === "blocked", box = v_flex().id(`mzs-sum-${key}`).flex_none().px(10).py(8).gap(6).rounded(R_IN).bg(CARD_BG[top?.st] ?? glassFill("99")).border(1).border_color(CARD_EDGE[top?.st] ?? tn("#8fb4d824"));
   if (!top) return box.child(div().text_size(12.5).font_family(KO).text_color(P.muted).child("모두 대기 중"));
   return box.child(h_flex().flex_wrap().gap(10).items_center().children(counts.map(([k, n]) => h_flex().flex_none().gap(5).items_center().child(div().w(7).h(7).rounded(4).bg(sc(k))).child(div().text_size(12).font_weight(600).font_family(KO).text_color(sc(k)).child(`${FOLD_LABEL[k] ?? STATE[k].label} ${n}`)))))
-    .child(h_flex().id(`mzs-top-${key}`).gap(7).items_center().overflow_hidden().rounded(3).cursor_pointer().tooltip("눌러서 이 에이전트 열기").hover((s) => s.bg(NEON + "1f")).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(top); })
+    .child(h_flex().id(`mzs-top-${key}`).gap(7).items_center().overflow_hidden().rounded(3).cursor_pointer().tooltip("눌러서 이 에이전트 열기").hover((s) => s.bg(NEON + "1f")).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(top, c); })
       .when(!!top.flag, (e) => e.child(flagBadge())).child(div().flex_1().min_w(0).truncate().text_size(13.5).font_weight(600).font_family(KO).text_color(ask ? sc("blocked") : tn("#f2f7fd")).child(top.task || top.name))
       .child(div().flex_none().text_size(11).font_family(KO).text_color(ask ? sc("blocked") : P.muted).child(top.el || "")));
 };
@@ -600,6 +603,11 @@ export class MossesPart {
     return m.carrierAt ? inside([m.carrierAt[0] * w, m.carrierAt[1] * h]) : null;
   }
   mzCarrierSet(v) { this.mz.carrierAt = v; try { localStorage.setItem(CARRIER_KEY, JSON.stringify(v)); } catch {} }
+  /** The middle picture's size in the cluster (MAIN_SIZES). */
+  mzMainSize() { const m = this.mz; if (m.mainSize === undefined) { let v = null; try { v = JSON.parse(localStorage.getItem(MAIN_SIZE_KEY) ?? "null"); } catch {} m.mainSize = MAIN_SIZES.includes(v) ? v : 1; } return m.mainSize; }
+  mzMainSizeSet(v) { if (!MAIN_SIZES.includes(v)) return; this.mz.mainSize = v; try { localStorage.setItem(MAIN_SIZE_KEY, JSON.stringify(v)); } catch {} }
+  /** A step bigger (d 1) or smaller (-1); at either end: nothing. */
+  mzMainStep(d) { this.mzMainSizeSet(MAIN_SIZES[MAIN_SIZES.indexOf(this.mzMainSize()) + d]); }
   // 자동 정렬: every work space back to its home round the carrier, the carrier back in the middle.
   mzAutoArrange(cx) {
     const m = this.mz; m.place = {}; try { localStorage.setItem(PLACE_KEY, "{}"); } catch {} this.mzCarrierSet(null);
@@ -740,7 +748,7 @@ export class MossesPart {
       for (const id of Object.keys(hist)) if (!byId.has(id) && now - (hist[id][hist[id].length - 1]?.at ?? 0) > 86400000) { delete hist[id]; dirty = true; }
       const sa = (m.stAt ??= new Map()); for (const a of units) { const k = stateOf(a).key, o = sa.get(a.id); if (!o) sa.set(a.id, { k, at: 0 }); else if (o.k !== k) { sa.set(a.id, { k, at: now }); this.mzBusy(1800); } } // (first seen: no glow)
       const duty = new Set(Object.values(shared("hansol.mzFlag") ?? {})), pends = this.mzPends(), rows = units.map((a) => ({ chg: sa.get(a.id)?.at ?? 0, id: a.id, address: a.source === "app" ? a.address ?? null : null, name: nameOf(a), space: String(a.island_title ?? a.space ?? ""), tab: a.tab ?? null, st: stateOf(a).key, since: a.since ?? 0, task: taskOf(a), el: this.elapsedText?.(a) ?? "",
-        helpers: Number(a.helpers) || 0, shells: Number(a.shells) || 0, parent: a.parent_id ?? null, kids: units.filter((x) => x.parent_id === a.id).length, flag: duty.has(a.id) || pends.some((so) => launchedAs(so, a)) })), key = JSON.stringify(rows);
+        helpers: Number(a.helpers) || 0, shells: Number(a.shells) || 0, parent: a.parent_id ?? null, kids: units.filter((x) => x.parent_id === a.id).length, flag: duty.has(a.id) || pends.some((so) => launchedAs(so, a)) })), key = JSON.stringify(rows); m.rows = rows;
       if (dirty || key !== m.boardKey) { m.boardKey = key; const copy = JSON.parse(JSON.stringify(hist)); cx.timer.after(0, () => { setShared("hansol.mzBoard", { at: Date.now(), rows }); if (dirty) setShared("hansol.mzHist", copy); }); } }
     { const first = m.prev == null, { next, news } = newsSince(m.prev, list); m.prev = next;
       const crewing = new Set([...(m.sorties?.values() ?? [])].filter((so) => !so.backAt).flatMap((so) => so.crew)); // (2026-12-12 crew on a mission: their report is the flagship's, not the carrier log's)
@@ -762,6 +770,8 @@ export class MossesPart {
       if (what === "flagst") m.flagLook = arg && arg !== "off" ? arg : null; // flagst:<working|blocked|done|idle|off> = the flagship ships drawn in that state (review pictures only)
       if (what === "hot") { const v = String(rq.cmd).slice(4), fl = v.match(/^flag(?::(\d+))?$/); SCENE.hot = v === "off" ? null : fl ? (SCENE.flagSpots ?? [])[(Number(fl[1]) || 1) - 1]?.id ?? null : v; } // hot:<agent id>|carrier|flag[:<n>]|off = a pointer on that end (flag: the n-th flagship drawn, 1 if no n) (the link lines' strong look, for a review picture); MzOrbit redraws on the change
       if (what === "fold") { const k = String(rq.cmd).slice(5), all = { ...(shared("hansol.mzFold") ?? {}) }; if (all[k]) delete all[k]; else all[k] = true; cx.timer.after(0, () => setShared("hansol.mzFold", all)); } // fold:<work space> = as a press on its head in AGENT STATUS (folds / unfolds)
+      if (what === "sysfold") m.sysFoldReq = String(rq.cmd).slice(8); // sysfold:<work space> = as a press on the ▾ / ▸ before its planet's name
+      if (what === "mainsize") this.mzMainSizeSet(Number(arg)); // mainsize:<0.7|0.85|1|1.25|1.5|2> = the middle picture's size, as its − / + set it
       if (what === "cmd") m.cmdReq = String(rq.cmd).slice(4); else if (what === "pick" || what === "flag" || what === "sys" || what === "pop") m.cmdTap = [what, String(rq.cmd).slice(what.length + 1)]; // sys:<system> = the console's system (OVERVIEW); pick:<system>:<n> / flag:<system>:<n> = the n-th reachable satellite's chip / crown; cmd:<system>:<text> = typed and sent. Nothing happens unless <system> is the console's system (2026-12-11: a reload had moved the console to another system and a test order reached real agents)
       if (what === "screen") { const [, , px, py] = String(rq.cmd).split(":"); cx.timer.after(0, () => { if (arg === "report") openReport(); else if (arg === "carrier") { openCarrier(); if (px === "dock") setShared("hansol.mzDrawerAt", null); else if (px != null && py != null) setShared("hansol.mzDrawerAt", { x: Number(px) || 0, y: Number(py) || 0 }); } else { closeDrawer(); closeReportWindow(); } }); } // screen:carrier[:<x>:<y>|:dock]|report|off = the MAIN drawer shown (moved to x, y / back in its place) / the REPORT window / both closed
       if (what === "peek") m.peek = arg !== "off"; else if (what === "boot") { m.bootAt = now; this.mzBusy(BOOT_MS + 2000); } else if (what === "stat") cx.timer.after(0, () => setShared("hansol.mzStat", { n: SCENE.n ?? 0, moons: SCENE.nMoons ?? 0, orbitMs: SCENE.ms ?? 0, orbitCut: SCENE.cut ?? 0, floor: m.nFloor, draw: this.drawMs ?? null, shapes: { ...SHAPES }, at: Date.now() })); else if (what === "fx") SCENE.fx = now + 30000; else if (what === "fire") m.fireReq = [(Number(arg) || 1) - 1, Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1)]; /* fire:<n>[:<slow>] = the n-th system's order flight played, nothing sent (slow: n times slower, for the review pictures) */ else if (what === "recall") { const [, w, sl] = String(rq.cmd).split(":"); m.recallReq = [w ?? "", Math.max(1, Number(sl) || 1)]; } /* recall:<n or work space name>[:<slow>] = that system's flagship recall played, nothing ends (slow: n times slower) */ else if (what === "arrive") m.arriveReq = Number(arg) || 1; else if (what === "menu") m.menuReq = arg ?? "0"; else if (what === "openid") m.openId = String(rq.cmd).slice(7); else if (what === "lock") m.lockN = Number(arg) || 0; else if (what === "open") m.openN = Number(arg) || 0; else if (what === "enter") { m.enterN = arg == null ? -1 : Number(arg) || 0; WARP.nextSlow = Math.max(1, Number(String(rq.cmd).split(":")[2]) || 1); } /* enter:<n>[:<slow>] (slow: the warp n times slower, for the review pictures) */ else if (what === "view") { const [, yw, tl] = String(rq.cmd).split(":"); SCENE.yaw = Number(yw) || 0; SCENE.tilt = Math.max(TILT_MIN, Math.min(TILT_MAX, Number(tl) || TILT)); } else if (what === "order") { const [, f, t] = String(rq.cmd).split(":"); m.orderReq = [Number(f) - 1, Number(t) - 1]; } // view:<yaw>:<tilt> = as a drag on the empty floor; order:<from>:<to> = as a planet dragged to another place (1-based) // enter:<n> = into the n-th system, enter:0 = back to the cluster // lock:<n> = lock the n-th satellite without opening its channel
@@ -787,6 +797,7 @@ export class MossesPart {
       if (s && what === "note" && cut > 0) this.mzOrderNote(s, t.slice(cut + 1), "점검", null);
       if (s && what === "unnote") { const all = shared("hansol.mzOrders") ?? {}, test = (all[s.key] ?? []).filter((o) => o.flag === "점검"), reps = test.flatMap((o) => o.reps ?? []); setShared("hansol.mzOrders", { ...all, [s.key]: (all[s.key] ?? []).filter((o) => o.flag !== "점검") });
         if (reps.length) { const k = { ...(shared("hansol.mzReports") ?? {}) }; for (const p of reps) delete k[p]; setShared("hansol.mzReports", k); } } } // (a report that came under a review order is forgotten: the next look finds it again under a real order)
+    if (m.sysFoldReq != null) { const s = systems.find((x) => String(x.title) === m.sysFoldReq); m.sysFoldReq = null; if (s) cx.timer.after(0, () => sysFold(s.key)); }
     if (m.repReq) { const [what, t] = m.repReq; m.repReq = null; this.mzReportScanAll(systems).then(() => { const s = systems.find((x) => String(x.title) === t); if (what !== "report") openReport(reportPick(s?.key ?? null)); }); }
     this.mzFlagJoin(systems, now, cx); this.mzCrewJoin(systems, now);
     if (m.menuReq != null) { const sy = systems[Number(m.menuReq) || 0]; this.mzMenuOpen = m.menuReq === "off" || !sy ? null : { key: sy.key, at: now }; m.menuReq = null; this.mzBusy(1300); } // (review: hansol.mosses:menu:<n>|off)
@@ -859,14 +870,17 @@ export class MossesPart {
     if (PW > 0) { this.mzScene(root, X, SY, PW, SH, systems, this.mzLit(list, sel), cur);
       this.ph("mz-carrier");
       if (this.mzMoons) root.child(div().absolute().left(X).top(SY).w(0).h(0).child(this.mzMoons)); // 2026-12-12 user: the carrier on top: the satellites under it, MzOrbit (its beams, the hub's flash) over it
-{ const K0 = carrierK(PW), narrow = carrierNarrow(PW), K = !cur && m.cl?.hub ? K0 : Math.min(K0, Math.max(0.4, (HEAD + 10) / STATION_H)), CW = Math.round(STATION_W * K), CH = Math.round(STATION_H * K), tx = PW - CW - (narrow ? 20 : 34), ty = narrow ? 6 : TOP + (HEAD - CH) / 2 - SY; // (tx, ty: its place in a system, the title row on the right; narrow: no room there, a smaller ship in the scene's top right corner) // the carrier (the middle, MOSSES · 메인시스템); the orders leave from its centre
+{ const K0 = carrierK(PW), narrow = carrierNarrow(PW), K = !cur && m.cl?.hub ? K0 * this.mzMainSize() : Math.min(K0, Math.max(0.4, (HEAD + 10) / STATION_H)), CW = Math.round(STATION_W * K), CH = Math.round(STATION_H * K), tx = PW - CW - (narrow ? 20 : 34), ty = narrow ? 6 : TOP + (HEAD - CH) / 2 - SY; // (tx, ty: its place in a system, the title row on the right; narrow: no room there, a smaller ship in the scene's top right corner) // the carrier (the middle, MOSSES · 메인시스템); the orders leave from its centre
         const hub = !cur && m.cl?.hub, kx = hub ? hub[0] - CW / 2 : tx, ky = hub ? hub[1] - CH / 2 : ty; // 2026-12-12 user: in the cluster the carrier sits in the middle, the work spaces on a ring round it (mosses-model.js clusterRooms keeps them off it)
         const cs = this.mzCarrierState(); Object.assign(MAIN, { look: this.mzMainLook(systems, cs), k: K, ready: now - m.bootAt >= BOOT_MS }); const lw = Math.min(316, (hub ? PW - 161 : tx) - 24 - 640) /* (161: the picture in the middle takes nothing from the title row, whatever its size) */, logs = lw >= 180 ? m.log.slice(-2) : []; const nRep = unreadNow(), plate = mainLog(lw, hub ? PW - 12 : tx - 10, cs.text, nRep); // the carrier at work: engines and deck lights faster, its state and last comm lines beside it (real values: mzCarrierState, mzLog); a narrow window: the state only
+        const size = this.mzMainSize(), sizeBtn = (d) => div().id(d < 0 ? "mz-main-minus" : "mz-main-plus").absolute().left(CW / 2 + (d < 0 ? -22 : 2)).top(CH / 2 + STATION_H * K0 * 0.35 - 20).w(20).h(20).flex().items_center().justify_center().rounded(4).bg(glassFill("e6")).border(1).border_color(NEON + "88").opacity(size === MAIN_SIZES.at(d < 0 ? 0 : -1) ? 0.4 : 1).hover((e) => e.border_color(NEON))
+          .tooltip(`그림 ${d < 0 ? "작게" : "크게"} · 지금 ${Math.round(size * 100)}% · 마우스 휠로도 조절`).on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); this.mzMainStep(d); c2.notify(); }).child(div().text_size(14).font_weight(700).text_color(tn("#f2f7fd")).child(d < 0 ? "−" : "+")); // (at the foot of the smallest picture, whatever its size now: they stay under the pointer while pressed again and again)
         const dim = hub && !m.cdrag?.on && overPlate(kx, ky, CW, CH, m.plates?.values()); // 2026-12-12 over a satellite's name plate (a narrow scene keeps the person's place as a fraction): the text shows through, the carrier stays on top
         root.child(div().id("mz-carrier").absolute().left(X + kx).top(SY + ky).w(CW).h(CH).opacity(dim ? 0.55 : 1).transition("opacity", { duration: 200, easing: "ease-out" }).cursor_pointer().tooltip(`${MAIN_NAME} — ${cs.tip}\n눌러서 작업 모성을 골라 기함 지령${hub ? " · 끌어서 위치 변경" : ""}`)
-          .on_hover((hv) => { if (m.pdrag?.on || m.rdrag?.on || m.cdrag?.on) return; if (hv) SCENE.hot = CARRIER; else if (SCENE.hot === CARRIER) SCENE.hot = null; }) // its lines lit (MzOrbit); a drag's own enter / leave changes nothing
+          .on_hover((hv, c2) => { if (m.pdrag?.on || m.rdrag?.on || m.cdrag?.on) return; if (hv) SCENE.hot = CARRIER; else if (SCENE.hot === CARRIER) SCENE.hot = null; if (hub) c2.notify(); }) // (its − / + come and go with the pointer); a drag's own enter / leave changes nothing
+          .on_scroll_wheel((e, c2) => { if (!hub) return; c2.stop_propagation(); const d = e.delta_lines ? e.delta_lines.y : (e.delta?.y ?? 0) / 40; m.wheel = (m.wheel ?? 0) * d > 0 ? m.wheel + d : d; if (Math.abs(m.wheel) < 1) return; this.mzMainStep(Math.sign(m.wheel)); m.wheel = 0; c2.notify(); }) // 2026-12-15 (user) the wheel: a step a notch (a touchpad's small moves are added up)
           .on_mouse_down("left", (e, c2) => { c2.stop_propagation(); const p = e?.local_position; m.pdrag = m.rdrag = null; m.cdrag = hub && p ? { x: X + kx + p.x, y: SY + ky + p.y, gx: p.x - CW / 2, gy: p.y - CH / 2, on: false } : null; }) // (in the cluster a drag moves it: mzDragMove)
-          .on_click((_e, c2) => { if (this.justDragged?.()) return; c2.stop_propagation(); if (!closeCarrier()) openMain(cur?.key); c2.notify(); }).child(this.mzMain ?? carrierArt(MAIN.look, K)));
+          .on_click((_e, c2) => { if (this.justDragged?.()) return; c2.stop_propagation(); if (!closeCarrier()) openMain(cur?.key); c2.notify(); }).child(this.mzMain ?? carrierArt(MAIN.look, K)).children(hub && SCENE.hot === CARRIER ? [-1, 1].map(sizeBtn) : []));
         root.child(v_flex().id("mz-carrier-log").absolute().left(hub ? X + PW - plate.w : X + tx - (lw >= 180 ? 18 : 10) - plate.w).top(lw >= 180 ? TOP + 2 : hub ? SY + 6 : SY + ky + CH / 2 - 11).w(plate.w).gap(1).px(8).py(4).rounded(R_IN).bg(glassFill("b3")).border(1).border_color(tn("#8fb4d824"))
           .child(h_flex().gap(6).items_center().child(div().flex_none().w(6).h(6).rounded(3).bg(cs.colour).when(cs.live, (e) => e.loop("opacity", { from: 0.3, to: 1, period: 700 }))).child(cap(plate.title, tn(PALE))).child(div().flex_1())
             .when(nRep > 0, (e) => e.child(div().id("mz-rep-badge").flex_none().cursor_pointer().tooltip(`안 읽은 기함 보고서 ${nRep}건 — 눌러서 보기`).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { c2.stop_propagation(); openReport(); }).child(cutTag(`REPORT ${pad2(nRep)}`, FLAG_C, 17, MONO)))) // 2026-12-12 unread flagship reports
@@ -965,7 +979,7 @@ export class MossesPart {
   mzCarrierView(X, Y, W, H, systems, cx) {
     const m = this.mz, amber = STATE.blocked.color, cv = shared("hansol.mzCarrier") ?? {}, cur = systems.find((s) => s.key === cv.sys) ?? systems.find((s) => s.key === lastSentSys(shared("hansol.mzOrders"), systems.map((x) => x.key))) ?? systems.find((s) => (shared("hansol.mzFlag") ?? {})[s.key]) ?? systems[0];
     const put = (o) => setShared("hansol.mzCarrier", { ...(shared("hansol.mzCarrier") ?? {}), ...o }), cs = this.mzCarrierState();
-    const frame = glass(v_flex().id("mz-cv").absolute().left(X).top(Y).w(W).h(H).px(12).py(10).gap(8), R_OUT).border(1).border_color(NEON + "44").on_mouse_down("left", stop).on_mouse_down("right", stop).on_scroll_wheel(stop)
+    const frame = glass(v_flex().id("mz-cv").absolute().left(X).top(Y).w(W).max_h(H).px(12).py(10).gap(8), R_OUT).border(1).border_color(NEON + "44").on_mouse_down("left", stop).on_mouse_down("right", stop).on_scroll_wheel(stop)
       .on_window_mouse_move((e, c2) => { const d = m.ddrag; if (!d) return; d.x = d.x0 + e.position.x - d.px; d.y = d.y0 + e.position.y - d.py; c2.notify(); }) // (dragged by its head: it follows the pointer anywhere)
       .on_mouse_down_out((e) => { outPress = e.button === "left" ? { x: e.position.x, y: e.position.y, rep: shared("hansol.mzReportWin")?.id } : null; }) // 2026-12-15 (user) a click anywhere outside closes it (the pressed thing does its own too): at the release, so a drag does not
       .on_window_mouse_up("left", (e, c2) => { const o = outPress, d = m.ddrag; if (o && Math.hypot(e.position.x - o.x, e.position.y - o.y) >= 5) outPress = null; else if (o) c2.timer.after(0, (c3) => { // (after the press's own click: one that opened MAIN anew or REPORT keeps it)
@@ -1048,7 +1062,8 @@ export class MossesPart {
     if (m.past !== cur.key || !li.view.done.length) m.past = null; // the done orders unfolded (this work space's key): folded again with another one chosen, none left, or the drawer closed
     const pastHead = m.past ? h_flex().flex_none().gap(6).items_center().child(cap(`지난 지령 ${li.view.done.length}`)).child(div().flex_1())
       .child(chipBtn("mz-cv-dkeep", "모두 보관", tn("#8fb4d8"), "끝난 지령을 모두 목록에서 뺌 (기록은 남음)", () => { const all = shared("hansol.mzOrders") ?? {}; let l2 = all[cur.key]; for (const o of li.view.done) l2 = markOrder(l2, o.at, "keep"); setShared("hansol.mzOrders", { ...all, [cur.key]: l2 }); })) : null;
-    const unfold = v_flex().id("mz-cv-unfold").flex_1().min_h(0).overflow_y_scroll().gap(7).pt(8).border_t(1).border_color(RULE)
+    // 2026-12-15 (user) as tall as what it holds, H at most: then only this part gives way and scrolls (flex_1 would start from 0 in a frame of no set height)
+    const unfold = v_flex().id("mz-cv-unfold").flex_initial().min_h(0).overflow_y_scroll().gap(7).pt(8).border_t(1).border_color(RULE)
       .child(h_flex().gap(6).items_center().child(div().flex_none().px(8).h(22).flex().items_center().rounded(3).bg(NEON + "22").border(1).border_color(NEON).child(div().text_size(12.5).font_weight(700).font_family(KO).text_color(NEON).child(`→ ${cur.title} ${starting ? "기함 (출격 중: 준비되면 함께 전달)" : flag ? "기함" : "(기함 없음: 보내면 출격)"}`))).child(div().flex_1()).when(!!err, (e) => e.child(cap(err, ROSE))))
       .children(flagRow ? [flagRow] : []).child(input).child(crewHead)
       .when(!!cv.crew, (e) => e.child(v_flex().id("mz-cv-units").flex_none().gap(2).children(crewAll.length ? crewAll.map(unit) : [cap("위성 없음")]))
@@ -1206,7 +1221,7 @@ export class MossesPart {
     const ships = shown.map((s) => this.mzFlagOf(s)), nps = shown.map((s, i) => s.units.length - (ships[i] ? 1 : 0)), sizes = nps.map(clusterSize), liveLines = big && !!m.rdrag?.on;
     const Ps = big ? [] : this.mzPlaces(shown), rooms = big ? [{ x: 0, y: 0, w, h, d: 0, f: 1 }] : clusterRooms(Ps, 0, TILT, w, h, sizes, carrierBox(w));
     m.cl = big ? null : { x, y, w, h, keys: shown.map((s) => s.key), Ps, sizes, box: carrierBox(w), hub: this.mzCarrierAt(x, y, w, h) ?? rooms.carrier, off: new Map() }; // hub: where the carrier is drawn (the rooms keep off its home, rooms.carrier)
-    const flagSpots = [], flagEls = []; // 2026-12-11 each system's flagship; 2026-12-12 where its ship stays (MzOrbit draws it)
+    const flagSpots = [], flagEls = [], folds = new Map(), folded = big ? {} : shared(SYS_FOLD) ?? {}; // 2026-12-11 each system's flagship; 2026-12-12 where its ship stays (MzOrbit draws it)
     const look = planetsFor(systems.map((s) => s.key)); // every work space its own planet (taken over the whole cluster, so it keeps it inside)
     m.plates = new Map(); // id -> its name plate as drawn (kept for the fade-out when the agent goes)
     SCENE.carry = null;
@@ -1215,14 +1230,17 @@ export class MossesPart {
       const fa = ships[i], rg2 = orbitGroups(s.rings.flat().filter((a) => a.id !== fa?.id)); // 2026-12-12 the flagship is a ship, not a satellite: off the rings
       if (m.fireReq?.[0] === i) { const ids = rg2.flat().filter(reachable).map((a) => a.id); mzFire(fa?.id ?? null, ids, fa ? ids : [], m.fireReq[1]); m.fireReq = null; } // (no mzBusy: MzOrbit wakes itself by fxUntil; a busy floor for the slowed minute cut its frames) // (review: fire)
       const room = rooms[i], nr = Math.max(1, rg2.length), ox = room.x, oy = room.y, vw = room.w, vh = room.h;
-      const g = big ? roomGeom(ox, oy, vw, vh, true) : clusterGeom(ox, oy, nps[i], room.f), { lw, lx0, cx0, cy0, A1, A2, R, IMG } = g, si = orbits.length, dim = big ? 1 : 0.78 + 0.11 * (room.d + 1);
+      const g = big ? roomGeom(ox, oy, vw, vh, true) : clusterGeom(ox, oy, nps[i], room.f), { lw, lx0, cx0, cy0, A1, A2 } = g, shut = !!folded[s.key], R = g.R * (shut ? 0.5 : 1), IMG = g.IMG * (shut ? 0.5 : 1), si = orbits.length, dim = big ? 1 : 0.78 + 0.11 * (room.d + 1);
       if (!big) { (m.platesAt ??= new Map()).set(s.key, [x + cx0, y + cy0, IMG]); m.cl.off.set(s.key, [cx0 - (ox + vw / 2), cy0 - (oy + vh / 2)]); }
       const zk = big ? 1 : g.k, plh = lh * zk; // (zoomed: the plates scale with the system)
       const ask = s.units.filter((a) => a.status === "blocked").length, done = s.units.filter((a) => a.status === "done").length;
+      // 2026-12-15 (user) folded: a small planet on the same spot, at its right the name and the ship, the summary under them (all inside its own box: the layout is asked for the same sizes); no orbits, moons, name plates or their lines
+      const nx = shut ? cx0 + R + 16 : g.nx, nw = shut ? Math.min(300, ox + vw - 6 - nx) : vw - 30, sw = fa ? shipBox(shipOf(s.title), 0.96 * zk) : [0, 0], rowH = Math.max(24, sw[1]), nameMax = Math.max(60, nw - FOLD_W - (fa ? sw[0] + 20 : 0)), rowY = cy0 - 4 - rowH / 2;
+      if (shut) for (const a of s.units) if (a.id !== fa?.id) folds.set(a.id, [cx0, cy0, R]);
       if (this.mzMenuOpen?.key === s.key && !this.mzMenuOpen.board) menuAt = [s, cx0, cy0, R];
       const orbit = { cx: cx0, cy: cy0, R, A1, A2, nr, colour: ask ? amber : tn(PALE), i, np: nps[i], src: `${A}/planet-${look.get(s.key)}.png` }; orbits.push(orbit);
       if (fa) { // 2026-12-12 (user, 14) its fixed place: right of the system's name (over the planet it was hard to see; off the orbits it never meets a moon)
-        const fst = m.flagLook && STATE[m.flagLook] ? { ...stateOf(fa), key: m.flagLook, label: STATE[m.flagLook].label } : stateOf(fa), fk = Math.round(0.96 * zk * 100) / 100, ship = shipOf(s.title), [fw, fh] = shipBox(ship, fk), nameW = Math.min(textW(String(s.title), 17 * zk), Math.max(60, vw - 30 - fw - 20)), capW = textW(`${this.mzLanded(s.units)} Agents`, 11) + (ask ? textW(`승인 대기 ${ask}`, 11) + 8 : 0) + (done ? textW(`작업 보고 ${done}`, 11) + 8 : 0), fx = g.nx + (big ? 0 : Math.min(Math.max(nameW, capW), Math.max(60, vw - 30 - fw - 20)) + 14) + fw / 2, fy = g.ny + (big ? fh / 2 : 11 * zk); // (big: no name is drawn there - under the title, at its left) // (right of the name and of the line under it: the ship is taller than the name)
+        const fst = m.flagLook && STATE[m.flagLook] ? { ...stateOf(fa), key: m.flagLook, label: STATE[m.flagLook].label } : stateOf(fa), fk = Math.round(0.96 * zk * 100) / 100, ship = shipOf(s.title), [fw, fh] = shipBox(ship, fk), nameW = Math.min(textW(String(s.title), 17 * zk), nameMax), capW = shut ? 0 : textW(`${this.mzLanded(s.units)} Agents`, 11) + (ask ? textW(`승인 대기 ${ask}`, 11) + 8 : 0) + (done ? textW(`작업 보고 ${done}`, 11) + 8 : 0), fx = nx + (big ? 0 : FOLD_W + Math.min(Math.max(nameW, capW), nameMax) + 14) + fw / 2, fy = shut ? rowY : g.ny + (big ? fh / 2 : 11 * zk); // (big: no name is drawn there - under the title, at its left) // (right of the name and of the line under it: the ship is taller than the name)
         if (!m.flagAt?.has(fa.id)) (m.flagAt ??= new Map()).set(fa.id, now); // first seen: it flies out of the carrier to there
         flagSpots.push({ id: fa.id, ship, x: fx, y: fy, k: fk, st: fst.key, at: m.flagAt.get(fa.id) });
         const fso = m.sorties?.get(s.key), talk = fso && fso.flag === fa.id ? ` · 지시 ${fso.flow.filter((x) => x.from === fa.id).length} / 회신 ${fso.flow.filter((x) => x.to === fa.id).length}` : "", fAsk = m.flagLook ? fst.key === "blocked" : needsDecision(fa); // (fAsk: the system's ask count is "ask", read above for capW; needsDecision: the CARRIER screen's badge reads the same)
@@ -1231,7 +1249,7 @@ export class MossesPart {
       el.child(image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;
       el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
-      if (!liveLines) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
+      if (!liveLines && !shut) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
       if (big) el.child(div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().tooltip(`${s.title} — 오른쪽 클릭: 메뉴`).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
         .on_click((_e, c2) => { c2.stop_propagation(); })); // the entered planet: the right press its menu (a left press: nothing, 2026-12-12; a left drag still turns the view)
       if (!big) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
@@ -1242,13 +1260,16 @@ export class MossesPart {
           .on_mouse_down("left", (e, c2) => { c2.stop_propagation(); const p = e?.local_position; if (!p) return; // in the root's coordinates (the moves are read on the root)
             m.pdrag = { key: s.key, i, title: s.title, x: x + cx0 - R + p.x, y: y + cy0 - R + p.y, on: false }; })
           .on_click(press));
-        el.child(v_flex().id(`mz-sys-${i}`).absolute().left(g.nx).top(g.ny).gap(3).cursor_pointer().on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click(press)
-          .child(div().max_w(fa ? Math.max(60, vw - 30 - FLAG_W * 0.96 * zk - 20) : vw - 30).truncate().text_size(17 * zk).font_weight(600).text_color(tn("#f2f7fd")).child(String(s.title)))
-          .child(h_flex().gap(8).items_center().child(cap(`${this.mzLanded(s.units)} Agents`)).when(ask > 0, (e2) => e2.child(cap(`승인 대기 ${ask}`, amber))).when(done > 0, (e2) => e2.child(cap(`작업 보고 ${done}`, STATE.done.color)))));
+        el.child(v_flex().id(`mz-sys-${i}`).absolute().left(nx).top(shut ? rowY - rowH / 2 : g.ny).gap(3).when(shut, (e2) => e2.h(rowH).justify_center()).cursor_pointer().on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click(press)
+          .child(h_flex().items_center().child(div().id(`mz-fold-${i}`).flex_none().w(FOLD_W).h(22).flex().items_center().cursor_pointer().hover((e2) => e2.bg(NEON + "24")).tooltip(shut ? "눌러서 펼치기" : "눌러서 접기 (작은 행성과 요약 한 칸)").on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); sysFold(s.key); c2.notify(); }).child(cap(shut ? "▸" : "▾", NEON)))
+            .child(div().max_w(nameMax).truncate().text_size(17 * zk).font_weight(600).text_color(tn("#f2f7fd")).child(String(s.title))))
+          .children(shut ? [] : [h_flex().ml(FOLD_W).gap(8).items_center().child(cap(`${this.mzLanded(s.units)} Agents`)).when(ask > 0, (e2) => e2.child(cap(`승인 대기 ${ask}`, amber))).when(done > 0, (e2) => e2.child(cap(`작업 보고 ${done}`, STATE.done.color)))]));
+        if (shut) { const rows = (m.rows ?? []).filter((r) => s.units.some((a) => a.id === r.id)); m.plates.set(`fold|${s.key}`, { lx: nx, ly: cy0, lw: nw, lh: 58 }); // (a plate too: the middle picture over it lets it show through)
+          el.child(div().absolute().left(nx).top(cy0).w(nw).on_mouse_down("left", stop).child(foldBox(`sys-${i}`, rows, (r, c2) => { const a = s.units.find((u) => u.id === r.id); if (a) this.mzOpen(a, c2); }))); }
         if (moving) SCENE.carry = { src: `${A}/planet-${look.get(s.key)}.png`, size: IMG, x0: x, y0: y, d: pd }; // the planet under the pointer: drawn by MzOrbit as the pointer moves (the floor is not redrawn)
       }
       // the name plates: a still column beside the system (text that moves is placed on whole dots and shakes); a thin line ties each to its moon
-      const flat = rg2.flatMap((ring, k) => ring.map((a, j) => ({ a, k, j, of: ring.length }))), room2 = big ? vh - 30 : 2 * (cy0 - g.ply), tight = flat.length * plh > room2 + 0.5, ph = tight ? 26 * zk : plh, hh = ph - (tight ? 4 : 8), list = flat.slice(0, Math.max(1, Math.floor(room2 / ph + 1e-6))); // (+1e-6: room2 is n plates tall, give or take a float's last digit) // 2026-12-12 (user) every agent is a moon: a short column gets one-line plates, and past those the moon alone is pressed (its tooltip: name, state)
+      const flat = shut ? [] : rg2.flatMap((ring, k) => ring.map((a, j) => ({ a, k, j, of: ring.length }))), room2 = big ? vh - 30 : 2 * (cy0 - g.ply), tight = flat.length * plh > room2 + 0.5, ph = tight ? 26 * zk : plh, hh = ph - (tight ? 4 : 8), list = flat.slice(0, Math.max(1, Math.floor(room2 / ph + 1e-6))); // (+1e-6: room2 is n plates tall, give or take a float's last digit) // 2026-12-12 (user) every agent is a moon: a short column gets one-line plates, and past those the moon alone is pressed (its tooltip: name, state)
       const moonOf = ({ a, k, j, of }, lx, ly) => bodies.push({ a, cx: cx0, cy: cy0, R, si, k, phase: (j / of) * Math.PI * 2 + k * 2.1 + (look.get(s.key) % 5), period: (big ? 150 : 130) + k * 45, z: big ? 20 : 14 * zk, lx, ly, sel: a.id === sel, born: m.born?.get(a.id) });
       const y0 = big ? Math.max(oy + 10, cy0 - (list.length * ph) / 2) : g.ply + (room2 - list.length * ph) / 2;
       list.forEach((it, li) => { const { a } = it;
@@ -1286,7 +1307,7 @@ export class MossesPart {
       for (const [id, f] of last) if (!ids.has(id)) { if (f.view === view) mzRecall(f); last.delete(id); m.flagAt?.delete(id); } // (seen in another view: no flight; back later: it flies out again)
       for (const f of flagSpots) last.set(f.id, { ...f, view });
       if (m.recallReq != null) { const [w, sl] = m.recallReq, s = shown.find((s2, j) => w === String(j + 1) || w === String(s2.title)), f = s && flagSpots.find((x) => x.id === this.mzFlagOf(s)?.id); if (f) mzRecall(f, sl); m.recallReq = null; } } // (review: recall)
-    Object.assign(SCENE, { on: true, w, h, bodies, orbits, liveLines, flagSpots, sorties: [...(m.sorties?.values() ?? [])], open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
+    Object.assign(SCENE, { on: true, w, h, bodies, orbits, liveLines, flagSpots, folds, sorties: [...(m.sorties?.values() ?? [])], open: (a, c) => this.mzOpen(a, c), links: bodies.filter((b) => b.a.parent_id).map((b) => [b.a.parent_id, b.a.id]) });
   }
 
   // ---- BOARD in the MOSSES layout (2026-11-27): a column per work space (in the OVERVIEW's order), a card per agent (2026-12-03 the inbox on the right was removed).
