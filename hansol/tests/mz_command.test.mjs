@@ -44,7 +44,7 @@ test("the briefing (launch, once) gives the role, the crew and how they answer",
     assert.match(t, /초기화 = 일이 멈춘 뒤 MSYS_NO_PATHCONV=1 hc keys <주소> \/ c l e a r enter/); // (2026-12-12 checked: hc send wraps it in <hc> tags, Git Bash turns "/clear" into a path)
     assert.match(t, /대기 유지 = hc label <주소> mz\.keep=1/);
     assert.match(t, /서브에이전트·셸을 써도 됨/); // the crew may use their own subagents and shells
-    assert.match(t, /앞서 맡긴 일의 후속·수정·결함은 그 일을 했던 승무원\(같은 파일·같은 기능 담당\)에게 맡기고, 그 승무원이 없어졌을 때만 다른 승무원에게, 새 승무원 추가는 관련 담당이 없을 때만/); // (user 2026-12-12: related work to the related crew)
+    assert.match(t, /앞서 맡긴 일의 후속·수정·결함은 그 일을 했던 승무원\(같은 파일·같은 기능 담당\)에게 맡기고, 그 승무원이 없어졌을 때만 다른 승무원에게\. 단, 담당이 이미 일하는 중이면 파일이 겹치지 않는 일.*바로 맡기고, 같은 파일을 고쳐야 하는 일만 담당에게 순서대로 맡김/); // (user 2026-12-12: related work to the related crew; 2026-12-15: it is busy and the files differ, a new one starts at once)
     assert.equal(t.match(/통합 보고서/g).length, 2); // said once (the report line, and the tidy-up after it): no repeats
   }
   assert.doesNotMatch(h, /서브에이전트처럼 hc kill/); // (the old tidy-up without approval is gone)
