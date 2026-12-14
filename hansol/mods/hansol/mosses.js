@@ -41,6 +41,12 @@ const openCarrier = (sys, at = shared("hansol.mzCarrier")?.at) => { outPress = n
 const openMain = (at = null) => { const c = shared("hansol.mzCarrier"); openCarrier(!at || c?.at === at ? c?.sys : at, at); };
 const closeDrawer = () => setShared("hansol.mzScreen", null), closeCarrier = () => { if (!carrierOn()) return false; closeDrawer(); return true; };
 const pickReport = (path) => setShared("hansol.mzCarrier", { ...(shared("hansol.mzCarrier") ?? {}), rep: path }), openReport = (path = reportPick(null)) => { pickReport(path); openReportWindow(); }; // (the window's draw reads the file in; opened again it comes to the front)
+// A report's text (the REPORT window, the MAIN drawer): raw HTML as text; only web links open.
+const reportMd = (id, text) => TextView.markdown(id, text).selectable(true).raw_html(false).on_link_click((url, c2) => { if (/^https?:\/\//i.test(url)) c2.open_url(url); }).text_color(tn("#dbe6f3"));
+const REP_H = 320; // the drawer's report: this high at most
+/** About higher than REP_H in the drawer (404 px of text, 21 px a line; a table's columns taken as equally wide): then it gets a box of that height and scrolls in itself, which lays out only the blocks in view; a short one takes the height it needs. */
+const tallText = (t) => { let h = 20; for (const l of String(t ?? "").split("\n")) { const c = /^\s*\|/.test(l) ? l.split("|").slice(1, -1) : null;
+  if ((h += !l.trim() ? 8 : c?.length ? 12 + 21 * Math.max(...c.map((s) => Math.ceil(textW(s.trim(), 13) / Math.max(40, 404 / c.length - 24)))) : 21 * Math.ceil(textW(l, 13) / 404)) > REP_H - 20) return true; } return false; };
 const stop = (_e, c2) => c2.stop_propagation(), dayTime = (t) => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? hms(t).slice(0, 5) : `${d.getMonth() + 1}/${d.getDate()} ${hms(t).slice(0, 5)}`; };
 const chipBtn = (id, label, colour, tip, fn) => div().id(id).flex_none().px(6).h(20).flex().items_center().rounded(3).border(1).border_color(colour + "66").cursor_pointer().hover((e) => e.border_color(colour)).tooltip(tip)
   .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); fn(c2); c2.notify(); }).child(cap(label, colour));
@@ -977,7 +983,7 @@ export class MossesPart {
   }
   // 2026-12-12 C the CARRIER drawer (the user's pick, .mosses/reports/carrier-mockups/C-drawer.png): in the status column's place (the cluster stays in view and live).
   // A row per work space (its state, the flagship's state or "결정 필요", a dot per open order, amber = waiting on a decision);
-  // the chosen row unfolds below (the order box, open orders with 완료 처리 · 보관, the done ones behind 지난 지령, the crew and direct orders). Orders only: the reports have their own window (mzReportView). Dragged by the head anywhere (hansol.mzDrawerAt).
+  // the chosen row unfolds below (the order box, open orders with 완료 처리 · 보관, the done ones behind 지난 지령, the crew and direct orders, 2026-12-15 its reports: 완료 보고서). All the reports, read at ease: their own window (mzReportView). Dragged by the head anywhere (hansol.mzDrawerAt).
   mzCarrierView(X, Y, W, H, systems, cx) {
     const m = this.mz, amber = STATE.blocked.color, cv = shared("hansol.mzCarrier") ?? {}, cur = systems.find((s) => s.key === cv.sys) ?? systems.find((s) => s.key === lastSentSys(shared("hansol.mzOrders"), systems.map((x) => x.key))) ?? systems.find((s) => (shared("hansol.mzFlag") ?? {})[s.key]) ?? systems[0];
     const put = (o) => setShared("hansol.mzCarrier", { ...(shared("hansol.mzCarrier") ?? {}), ...o }), cs = this.mzCarrierState();
@@ -1010,7 +1016,7 @@ export class MossesPart {
         .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ sys: s.key }); c2.notify(); })
         .child(h_flex().gap(8).items_center().child(div().flex_none().w(8).h(8).rounded(4).bg(ST_C[l.state]))
           .child(div().flex_none().max_w(150).truncate().text_size(13).font_weight(700).font_family(KO).text_color(tn("#f2f7fd")).child(String(s.title))).child(badge).child(div().flex_1())
-          .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`진행 ${l.view.open.length}`)))
+          .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`진행 ${l.view.open.length}`)).when(l.unread > 0, (e) => e.child(cap(`보고서 ${l.unread}`, FLAG_C))))
         .when(dots.length > 0, (e) => e.child(h_flex().pl(16).flex_wrap().gap(4).items_center().children(dots))); };
     // the chosen work space: the flagship, the order box, its crew and direct orders, the open orders (the done ones: 지난 지령)
     const fleet = cur.units.filter(reachable), flag = flagOf(cur), kin = crewOf(flag?.id, fleet), addIds = new Set(kin.added.map((a) => a.id)), overIds = new Set(kin.over.map((a) => a.id));
@@ -1064,6 +1070,22 @@ export class MossesPart {
     if (m.past !== cur.key || !li.view.done.length) m.past = null; // the done orders unfolded (this work space's key): folded again with another one chosen, none left, or the drawer closed
     const pastHead = m.past ? h_flex().flex_none().gap(6).items_center().child(cap(`지난 지령 ${li.view.done.length}`)).child(div().flex_1())
       .child(chipBtn("mz-cv-dkeep", "모두 보관", tn("#8fb4d8"), "끝난 지령을 모두 목록에서 뺌 (기록은 남음)", () => { const all = shared("hansol.mzOrders") ?? {}; let l2 = all[cur.key]; for (const o of li.view.done) l2 = markOrder(l2, o.at, "keep"); setShared("hansol.mzOrders", { ...all, [cur.key]: l2 }); })) : null;
+    // 2026-12-15 (user) this work space's reports come here too: the unread ones, the newest unfolded (till 확인 or 크게 보기 it stays unread: it may have come unseen); none unread: the latest's title alone
+    const reps = unified.filter((r) => r.sys === cur.key), fresh = reps.filter((r) => r.unread), shownReps = fresh.length ? fresh : reps.slice(0, 1), repPicks = (this.mzCvPicks ??= new Map()), pick = repPicks.get(cur.key), texts = (this.mzCvTexts ??= new Map()); // (repPicks: what the person unfolded or folded, till a newer report comes; texts: path -> its text, read in once for each unfolding)
+    const openRep = reps.length && pick?.top === reps[0].path && (pick.path == null || shownReps.some((r) => r.path === pick.path)) ? pick.path : fresh[0]?.path ?? null;
+    if (openRep && !texts.has(openRep)) cx.timer.after(0, (c2) => { if (texts.has(openRep)) return; texts.set(openRep, { text: null, err: null }); c2.spawn(async (c3) => { const md = await this.mzReportText(openRep); texts.set(openRep, { ...md, tall: tallText(md.text) }); c3.notify(); }); }); // (after the draw)
+    const repRow = (r, i) => { const on = r.path === openRep, md = texts.get(r.path), body = (tall) => reportMd(`mz-cv-rmd-${r.path}`, md.text).scrollable(tall).text_size(13);
+      return v_flex().id(`mz-cv-rp-${i}`).flex_none().gap(5).px(9).py(6).rounded(R_IN).border_l(2).border_color(r.unread ? FLAG_C : FLAG_C + "55").bg(tn("#0a1323cc"))
+        .child(h_flex().id(`mz-cv-rt-${i}`).gap(6).items_center().cursor_pointer().tooltip(on ? "접기" : "눌러서 펼치기").on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); if (!on) texts.delete(r.path); repPicks.set(cur.key, { path: on ? null : r.path, top: reps[0].path }); c2.notify(); }) // (unfolded by hand: read anew, it may have been read in while being written)
+          .child(cap(on ? "▾" : "▸", FLAG_C)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_weight(r.unread ? 700 : 500).font_family(KO).text_color(tn("#f2f7fd")).child(unifiedTitle(r.title)))
+          .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(dayTime(r.at))))
+        .children(!on ? [] : [
+          md?.text == null ? cap(md?.err ?? "불러오는 중", md?.err ? ROSE : undefined)
+            : md.tall ? div().id("mz-cv-rb").w_full().h(REP_H).p(10).rounded(R_IN).bg(tn("#050914b0")).on_scroll_wheel(stop).child(body(true).size_full()) // (it scrolls in itself, the drawer does not go along)
+            : div().id("mz-cv-rb").w_full().max_h(REP_H).overflow_y_scroll().p(10).rounded(R_IN).bg(tn("#050914b0")).child(body(false).w_full()),
+          h_flex().gap(6).items_center().child(div().flex_1())
+            .child(chipBtn("mz-cv-rok", "확인", NEON, "읽음으로 하고 접기", () => { setShared("hansol.mzReportRead", { ...(shared("hansol.mzReportRead") ?? {}), [r.path]: Date.now() }); repPicks.delete(cur.key); }))
+            .child(chipBtn("mz-cv-rbig", "크게 보기", FLAG_C, "REPORT 창에서 이 보고서 보기", () => openReport(r.path)))]); };
     // 2026-12-15 (user) as tall as what it holds, H at most: then only this part gives way and scrolls (flex_1 would start from 0 in a frame of no set height)
     const unfold = v_flex().id("mz-cv-unfold").flex_initial().min_h(0).overflow_y_scroll().gap(7).pt(8).border_t(1).border_color(RULE)
       .child(h_flex().gap(6).items_center().child(div().flex_none().px(8).h(22).flex().items_center().rounded(3).bg(NEON + "22").border(1).border_color(NEON).child(div().text_size(12.5).font_weight(700).font_family(KO).text_color(NEON).child(`→ ${cur.title} ${starting ? "기함 (출격 중: 준비되면 함께 전달)" : flag ? "기함" : "(기함 없음: 보내면 출격)"}`))).child(div().flex_1()).when(!!err, (e) => e.child(cap(err, ROSE))))
@@ -1072,7 +1094,8 @@ export class MossesPart {
         .child(h_flex().gap(6).items_center().child(div().flex_1()).child(chipBtn("mz-cv-direct", `고른 위성 ${pk.size}척에 직접 보냄`, FLAG_C, "입력 칸의 지령을 기함 없이 고른 위성에 바로 보냄", sendDirect))))
       .child(h_flex().flex_none().items_center().child(cap(`진행 중 ${li.view.open.length}`, WORK)).child(div().flex_1())
         .when(li.view.done.length > 0, (e) => e.child(chipBtn("mz-cv-past", "지난 지령", m.past ? NEON : tn("#8fb4d8"), m.past ? "끝난 지령 접기" : "끝난 지령 보기 (다시 진행 · 보관)", () => { m.past = m.past ? null : cur.key; }))))
-      .children(li.view.open.map((o, i) => orderRow(o, i, false))).children(pastHead ? [pastHead, ...li.view.done.map((o, i) => orderRow(o, i, true))] : []);
+      .children(li.view.open.map((o, i) => orderRow(o, i, false))).children(pastHead ? [pastHead, ...li.view.done.map((o, i) => orderRow(o, i, true))] : [])
+      .children(reps.length ? [h_flex().id("mz-cv-rhead").flex_none().items_center().child(cap(`완료 보고서${fresh.length ? ` · 안 읽음 ${fresh.length}` : ""}`, FLAG_C)), ...shownReps.map(repRow)] : []);
     return frame.child(head).child(v_flex().flex_none().gap(3).children(systems.map(row))).child(unfold);
   }
   /** 2026-12-15 (user) The REPORT window's middle (terminal-window.js: its frame, the agents' terminals' own): the combined reports, the chosen one as markdown; the list at the left when wide, else on top. */
@@ -1087,7 +1110,7 @@ export class MossesPart {
         .child(div().flex_none().w(6).h(6).rounded(3).bg(r.unread ? FLAG_C : "#00000000")).child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(r.unread ? 700 : 500).font_family(KO).text_color(tn("#f2f7fd")).child(unifiedTitle(r.title)))
         .child(cap(`${r.space} · ${dayTime(r.at)}`)); };
     const body = md?.text != null
-      ? TextView.markdown(`mz-cv-md-${rep}`, md.text).selectable(true).scrollable(true).raw_html(false).on_link_click((url, c2) => { if (/^https?:\/\//i.test(url)) c2.open_url(url); }).size_full().text_size(14).text_color(tn("#dbe6f3")) // (raw HTML as text; only web links open)
+      ? reportMd(`mz-cv-md-${rep}`, md.text).scrollable(true).size_full().text_size(14)
       : cap(md?.err ?? "불러오는 중", md?.err ? ROSE : undefined);
     const reps = v_flex().id("mz-cv-reps").overflow_y_scroll().gap(2).children(list.map(repRow)), side = v_flex().flex_none().gap(6)
       .child(h_flex().flex_none().h(20).items_center().child(cap(`전체 ${list.length} · 안 읽음 ${nNew}`, FLAG_C)).child(div().flex_1()).when(nNew > 0, (e) => e.child(chipBtn("mz-cv-allread", "모두 읽음", NEON, "통합 보고서를 모두 읽음으로", () => { const read = shared("hansol.mzReportRead") ?? {}, now = Date.now(); setShared("hansol.mzReportRead", { ...read, ...Object.fromEntries(list.map((r) => [r.path, read[r.path] ?? now])) }); }))))
@@ -1205,14 +1228,18 @@ export class MossesPart {
   /** Every system's folder looked at once (the review command report:<system>). */
   mzReportScanAll(systems) { const fl = shared("hansol.mzFlag") ?? {};
     return Promise.all(systems.map((s) => { const a = s.units.find((u) => u.id === fl[s.key]); return this.mzReportScan(s, a?.cwd || s.units.find((u) => u.cwd)?.cwd, a ? nameOf(a) : null, this.mz.sorties?.get(s.key)); })); }
-  // A report read in the REPORT window (marked read; the shown part: reportShown)
+  /** A report's text as shown: { path, text, err }. Only <folder>/.mosses/reports/<plain name>.md is ever read. */
+  async mzReportText(path) {
+    let text = null; if (isReportPath(path)) try { text = await readTextFile(path); } catch {}
+    return text == null ? { path, text: null, err: "읽지 못함: 파일이 없거나 1 MB를 넘음" } : { path, text: reportShown(text).text, err: null };
+  }
+  // A report read in the REPORT window (marked read, its choice kept)
   mzReportLoad(path, cx) {
-    if (!isReportPath(path)) return; // (only <folder>/.mosses/reports/<plain name>.md is ever read)
+    if (!isReportPath(path)) return;
     this.mzRep = { path, text: null, err: null };
     setShared("hansol.mzCarrier", { ...(shared("hansol.mzCarrier") ?? {}), rep: path });
     setShared("hansol.mzReportRead", { ...(shared("hansol.mzReportRead") ?? {}), [path]: Date.now() });
-    cx.spawn(async (c2) => { let text = null; try { text = await readTextFile(path); } catch {}
-      if (this.mzRep?.path === path) this.mzRep = text == null ? { path, text: null, err: "읽지 못함: 파일이 없거나 1 MB를 넘음" } : { path, text: reportShown(text).text, err: null }; c2.notify(); });
+    cx.spawn(async (c2) => { const md = await this.mzReportText(path); if (this.mzRep?.path === path) this.mzRep = md; c2.notify(); });
   }
   // ---- the scene: each system's planet, orbit lines, name and name plates (all still), and what the moons' view needs (SCENE)
   mzScene(root, x, y, w, h, systems, sel, cur) {

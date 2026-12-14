@@ -1,0 +1,49 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { world } from "./mosses-load.mjs";
+
+// 2026-12-15 (user): a flagship's finished report shows at the foot of the MAIN drawer, of the work space chosen there.
+const D = "C:/r/.mosses/reports/", P = (n) => D + `통합-${n}.md`, R = (at, title, sys = "app:Alpha") => ({ sys, space: sys.slice(4), flag: "기함", at, title: "[통합 보고] " + title }), LONG = "| 지령 | 결과 |\n|---|---|\n" + "| #1 | 됨 |\n".repeat(40);
+async function main(reports = {}, read = {}) {
+  const w = await world(), later = [], ev = { stop_propagation() {}, notify() {}, timer: { after: (_m, f) => later.push(f) } }; w.SHARED.set("hansol.mzReports", reports); w.SHARED.set("hansol.mzReportRead", read); w.SHARED.set("hansol.mzCarrier", { sys: "app:Alpha" }); w.SHARED.set("hansol.mzScreen", "carrier");
+  const draw = async () => { await w.run(0.5); w.LOG.on = []; await w.run(0.5); const els = w.LOG.on; w.LOG.on = null; const get = (id) => els.find((e) => e.id === id), md = els.find((e) => String(e.id ?? "").startsWith("mz-cv-rmd-")), i = els.indexOf(get("mz-cv"));
+    return { get, has: (id) => !!get(id), md, body: md?.text[0] ?? null, open: md ? md.id.slice(10) : null, rows: els.filter((e) => /^mz-cv-rp-/.test(e.id ?? "")).length, texts: els.slice(i).flatMap((e) => e.text), press: (id) => { get(id).click({}, ev); for (const f of later.splice(0)) f(ev); } }; };
+  const add = (n, r) => w.SHARED.set("hansol.mzReports", { ...w.SHARED.get("hansol.mzReports"), [P(n)]: r });
+  return { ...w, draw, add, read: () => Object.keys(w.SHARED.get("hansol.mzReportRead") ?? {}) };
+}
+
+test("none: nothing there; one comes while the drawer is open: unfolded at once, still unread, its file read once however often it is drawn", async () => {
+  const w = await main(); try { let s = await w.draw(); assert.ok(!s.has("mz-cv-rhead") && s.rows === 0); w.FILES.set(P(1), "# 첫째\n본문"); const rep0 = w.SHARED.get("hansol.mzCarrier"); w.add(1, R(1, "첫째")); s = await w.draw();
+    assert.deepEqual([s.rows, s.open, s.body], [1, P(1), "# 첫째\n본문"]); assert.ok(s.texts.includes("완료 보고서 · 안 읽음 1") && s.texts.includes("첫째") && s.texts.includes("보고서 1")); assert.deepEqual(w.read(), [], "seen by nobody yet"); assert.deepEqual(w.SHARED.get("hansol.mzCarrier"), rep0, "the REPORT window's choice is left alone");
+    for (let i = 0; i < 5; i++) await w.draw(); assert.deepEqual(w.READS, [P(1)]); assert.equal(s.get("mz-cv-rhead").did.flex_none.length, 0); assert.deepEqual(w.BAD, []);
+  } finally { w.end(); }
+});
+
+test("확인: read and folded; with none unread the latest's title alone, a press unfolds it and folds it again; a newer one unfolds itself", async () => {
+  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째") }, { [P(1)]: 5 }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.body], [1, "본문2"], "the read one is not listed"); s.press("mz-cv-rok"); s = await w.draw();
+    assert.deepEqual(w.read().sort(), [P(1), P(2)]); assert.deepEqual([s.rows, s.open], [1, null]); assert.ok(s.texts.includes("완료 보고서") && s.texts.includes("둘째") && !s.texts.some((t) => /^보고서 \d/.test(t)));
+    s.press("mz-cv-rt-0"); s = await w.draw(); assert.equal(s.body, "본문2"); s.press("mz-cv-rt-0"); s = await w.draw(); assert.equal(s.open, null); s.press("mz-cv-rt-0"); w.add(3, R(3, "셋째")); s = await w.draw(); assert.deepEqual([s.rows, s.body], [1, "본문3"]); assert.equal(w.READS.filter((p) => p === P(2)).length, 2, "once for each unfolding drawn (the third gave way to the newer one)");
+    s.press("mz-cv-rt-0"); s = await w.draw(); assert.deepEqual([s.open, w.read().includes(P(3))], [null, false], "folded by its title: not read by that"); s = await w.draw(); assert.equal(s.open, null, "it stays folded");
+  } finally { w.end(); }
+});
+
+test("several unread: the newest unfolded, the others by title, one open at a time; 확인 goes on to the next", async () => {
+  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째"), [P(3)]: R(3, "셋째") }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.body], [3, "본문3"]); s.press("mz-cv-rt-2"); s = await w.draw(); assert.deepEqual([s.rows, s.body], [3, "본문1"]); assert.deepEqual(w.read(), []);
+    s.press("mz-cv-rok"); s = await w.draw(); assert.deepEqual([w.read(), s.rows, s.body], [[P(1)], 2, "본문3"]); s.press("mz-cv-rok"); s = await w.draw(); assert.deepEqual([s.rows, s.body], [1, "본문2"]); } finally { w.end(); }
+});
+
+test("크게 보기 opens the REPORT window on that report", async () => {
+  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째") }); w.FILES.set(P(1), "본문1"); try { let s = await w.draw(); s.press("mz-cv-rt-1"); s = await w.draw(); assert.equal(s.body, "본문1"); s.press("mz-cv-rbig"); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P(1)); assert.ok(w.OVER.some((o) => o.spec.layout?.children[0].content.props.address === w.REPORT)); s = await w.draw(); assert.ok(s.has("mz-cv"), "MAIN stays"); } finally { w.end(); }
+});
+
+test("another work space's report: only its count on its line, its body once it is chosen; interim reports never", async () => {
+  const w = await main({ [P(7)]: R(7, "베타 보고", "app:Beta"), [D + "20261212-중간보고.md"]: R(9, "중간") }); w.FILES.set(P(7), "베타 본문"); try { let s = await w.draw(); assert.deepEqual([s.rows, s.has("mz-cv-rhead"), s.texts.includes("베타 보고"), s.texts.filter((t) => /^보고서 \d/.test(t))], [0, false, false, ["보고서 1"]]); assert.deepEqual(w.READS, []); s.press("mz-cv-p-1"); s = await w.draw(); assert.equal(s.body, "베타 본문"); } finally { w.end(); }
+});
+
+test("a long one scrolls in a box of its own, a short one takes its own height; raw HTML as text, only web links open; one that cannot be read says so and is tried again by a press", async () => {
+  const w = await main({ [P(1)]: R(1, "첫째") }); w.FILES.set(P(1), LONG); try { let s = await w.draw(), box = s.get("mz-cv-rb").did; assert.deepEqual([box.h, box.max_h, !!box.on_scroll_wheel, s.md.did.scrollable], [[320], undefined, true, [true]]); assert.deepEqual(s.md.did.raw_html, [false]); const urls = [], go = (u) => s.md.did.on_link_click[0](u, { open_url: (x) => urls.push(x) }); go("file:///c:/x.exe"); go("javascript:1"); go("https://a.b/"); assert.deepEqual(urls, ["https://a.b/"]);
+    w.FILES.set(P(2), "짧음"); w.add(2, R(2, "둘째")); s = await w.draw(); box = s.get("mz-cv-rb").did; assert.deepEqual([box.h, box.max_h, !!box.on_scroll_wheel, s.md.did.scrollable], [undefined, [320], false, [false]]);
+    w.add(3, R(3, "셋째")); s = await w.draw(); assert.ok(s.texts.some((t) => t.startsWith("읽지 못함"))); assert.equal(w.READS.length, 3); s = await w.draw(); assert.equal(w.READS.length, 3, "not again and again"); s.press("mz-cv-rt-0"); s = await w.draw(); w.FILES.set(P(3), "이제 있음"); s.press("mz-cv-rt-0"); s = await w.draw(); assert.equal(s.body, "이제 있음"); assert.deepEqual(w.BAD, []);
+    w.SHARED.set("hansol.mzReports", { "C:/r/other/통합-9.md": R(9, "밖") }); s = await w.draw(); assert.equal(w.READS.length, 4, "a path outside .mosses/reports is never read");
+  } finally { w.end(); }
+});
