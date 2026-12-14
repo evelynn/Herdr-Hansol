@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world } from "./mosses-load.mjs";
+import { world, loadMosses } from "./mosses-load.mjs";
 
 // 2026-12-15 (user): a planet folds in the cluster (a small planet, its name, the flagship, one summary box), apart from AGENT STATUS's fold; the middle picture's size is the person's.
 const store = new Map(); Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) } });
@@ -53,14 +53,17 @@ test("a folded planet is dragged like any other", async () => {
     w.part.mzDragMove({ local_position: { x: 22 + cx + 60, y: 78 + cy + 30 }, pressed_button: "left" }, c2); const m = await w.look(); assert.equal(w.SCENE.carry.size, m.els.find((e) => e.src === w.orbit(0).src).size[0]); w.part.mzDragEnd(c2); assert.ok(Array.isArray(w.part.mz.place["app:Alpha"])); await w.look(); assert.notDeepEqual([w.orbit(0).cx, w.orbit(0).cy], [cx, cy]); assert.deepEqual(w.BAD, []); } finally { w.end(); store.clear(); }
 });
 
-test("the middle picture's size: − / + under the pointer, the wheel, the ends, kept; the planets never move for it, the orders leave from its middle", async () => {
-  store.clear(); const w = await floor(); try { const box = (l) => l.el("mz-carrier"), mid = (l) => [0, 1].map((i) => box(l).at[i] + box(l).size[i] / 2); let l = await w.look(); const planets = l.orbits, c = mid(l), centre = [...w.SCENE.carrier]; assert.equal(box(l).size[0], 156); assert.ok(!l.has("mz-main-plus"));
-    c2.n = 0; box(l).did.on_hover[0](true, c2); assert.equal(c2.n, 1); l = await w.look(); const at = (id) => [0, 1].map((i) => box(l).at[i] + l.el(id).at[i]), plus = at("mz-main-plus");
-    for (const size of [1.25, 1.5, 2, 2]) { l.el("mz-main-plus").click({}, c2); l = await w.look(); assert.equal(box(l).size[0], Math.round(156 * size)); assert.equal(l.orbits, planets); for (const i of [0, 1]) { assert.ok(Math.abs(mid(l)[i] - c[i]) < 1e-9); assert.ok(Math.abs(at("mz-main-plus")[i] - plus[i]) < 1e-9, "the button stays under the pointer"); } assert.deepEqual(w.SCENE.carrier, centre); assert.equal(w.MAIN.k, 1.3 * size); }
-    assert.equal(store.get("hansol.mzMainSize"), "2"); const wheel = (y, lines) => box(l).did.on_scroll_wheel[0](lines ? { delta: { x: 0, y: y * 20 }, delta_lines: { x: 0, y } } : { delta: { x: 0, y } }, c2);
-    wheel(-3, true); assert.equal(w.part.mzMainSize(), 1.5, "a notch, a step"); for (let i = 0; i < 3; i++) wheel(-10); assert.equal(w.part.mzMainSize(), 1.5); wheel(-10); assert.equal(w.part.mzMainSize(), 1.25, "small moves added up"); for (let i = 0; i < 9; i++) wheel(-3, true); assert.equal(w.part.mzMainSize(), 0.7, "the smallest"); l = await w.look(); assert.equal(l.orbits, planets); assert.ok(l.el("mz-main-minus").at[1] + 20 <= box(l).size[1] + 0.5, "still on the picture");
-    await w.cmd("mainsize:3"); assert.equal(w.part.mzMainSize(), 0.7); await w.cmd("mainsize:1.5"); assert.equal(w.part.mzMainSize(), 1.5); box(await w.look()).did.on_hover[0](false, c2); assert.ok(!(await w.look()).has("mz-main-plus"));
-    w.SHARED.set("hansol.mzView", { key: "app:Alpha" }); await w.run(2); assert.equal(box(await w.look()).size[0], 72, "in a system: as high as the title row"); assert.deepEqual(w.BAD, []);
+test("the middle picture's size, set in the settings menu: at once, to its ends, kept; nothing on the picture; the planets never move for it, the orders leave from its middle", async () => {
+  store.clear(); const w = await floor(); try { const box = (l) => l.el("mz-carrier"), mid = (l) => [0, 1].map((i) => box(l).at[i] + box(l).size[i] / 2), menu = () => { w.LOG.on = []; w.part.mzMainSizeRow(46, 13); const els = w.LOG.on; w.LOG.on = null; return { text: els.flatMap((e) => e.text).find((t) => t.endsWith("%")), el: (id) => els.find((e) => e.id === "main-size-" + id) }; };
+    let l = await w.look(); const planets = l.orbits, c = mid(l), centre = [...w.SCENE.carrier]; assert.equal(box(l).size[0], 156); c2.n = 0; box(l).did.on_hover[0](true, c2); assert.equal(c2.n, 0); l = await w.look(); assert.equal(w.SCENE.hot, "carrier"); assert.ok(!l.els.some((e) => /^mz-main-/.test(e.id ?? "")) && !box(l).did.on_scroll_wheel && !l.texts.includes("−"), "no button, no wheel on it");
+    for (const size of [1.25, 1.5, 2]) { c2.n = 0; menu().el("plus").click({}, c2); assert.equal(c2.n, 1); assert.equal(menu().text, size * 100 + "%", "the menu shows it at once"); l = await w.look(); assert.equal(box(l).size[0], Math.round(156 * size)); assert.equal(l.orbits, planets); for (const i of [0, 1]) assert.ok(Math.abs(mid(l)[i] - c[i]) < 1e-9); assert.deepEqual(w.SCENE.carrier, centre); assert.equal(w.MAIN.k, 1.3 * size); }
+    assert.deepEqual([menu().el("plus").click, menu().el("plus").did.opacity?.[0], menu().el("minus").did.opacity], [null, 0.35, undefined], "the biggest"); assert.equal(w.SHARED.get("hansol.mzMainSize"), 2); for (const size of [1.5, 1.25, 1, 0.85, 0.7]) { menu().el("minus").click({}, c2); assert.equal(w.part.mzMainSize(), size); } assert.equal(menu().el("minus").click, null, "the smallest"); assert.equal((await w.look()).orbits, planets);
+    await w.cmd("mainsize:3"); assert.equal(w.part.mzMainSize(), 0.7); await w.cmd("mainsize:1.5"); assert.equal(w.part.mzMainSize(), 1.5); w.SHARED.set("hansol.mzView", { key: "app:Alpha" }); await w.run(2); assert.equal(box(await w.look()).size[0], 72, "in a system: as high as the title row"); assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
-  const again = await floor(); try { assert.equal((await again.look()).el("mz-carrier").size[0], 234, "started again: as it was left"); } finally { again.end(); } store.set("hansol.mzMainSize", "9"); const bad = await floor(); try { assert.equal((await bad.look()).el("mz-carrier").size[0], 156); } finally { bad.end(); store.clear(); }
+  for (const [old, now, side] of [["1.5", null, 234], ["1.5", 0.7, 109], ["9", null, 156], ["{", null, 156]]) { store.set("hansol.mzMainSize", old); const v = await floor(); try { if (now) v.SHARED.set("hansol.mzMainSize", now); assert.equal((await v.look()).el("mz-carrier").size[0], side, `kept before as ${old}, since then ${now}`); } finally { v.end(); store.clear(); } }
+});
+
+test("the settings menu has the size's line, and the room for it, in the MOSSES layout only", async () => {
+  const { Hud, SHARED } = await loadMosses(); const look = (mosses) => { let rows = 0, h = 0; const hud = Object.assign(Object.create(Hud.prototype), { isMosses: () => mosses, layoutName: () => "", mzMainSizeRow: () => { rows++; return null; }, popOpen: (_k, _i, spec) => { h = spec.height; } }); hud.settingsMenuView(); hud.openSettingsMenu(); return [rows, h]; };
+  assert.deepEqual([look(true), look(false)], [[1, 240], [0, 192]]);
 });

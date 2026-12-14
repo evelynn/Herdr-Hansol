@@ -31,7 +31,7 @@ import { GitPart } from "./git-tree.js";
 import { GitWorkPart } from "./git-work.js";
 import { RankPart } from "./rank.js";
 
-const SETTINGS_MENU = { w: 300, h: 192, row: 46 }; // heading + 3 rows + divider + padding
+const SETTINGS_MENU = { w: 300, h: 192, row: 46 }; // heading + 3 rows + divider + padding (MOSSES: a row more, the main system's size)
 const COLOR_MENU = { size: 30, gap: 6, pad: 8 };
 const RETIRED_TERMINAL_THEMES = new Set(["mosses", "mosses-cyber", "mosses-synth", "mosses-toxic", "mosses-blue"]);
 const FADE_MS = 0; // no fade: a fade from 0 shows the empty beige ground for ~100 ms (reviews 5); the switch is immediate
@@ -396,7 +396,7 @@ class AgentHud extends View {
     const win = shared("hansol.win"), b = this.setBox, w = SETTINGS_MENU.w;
     this.setBox = null;
     const x = b ? b.x + b.width - w : (win?.w ?? 1920) - w - 8, y = b ? b.y + b.height + 6 : 64;
-    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: SETTINGS_MENU.h, at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
+    this.popOpen("settings", "settings", { mod: "hansol", kind: "popup", width: w, height: SETTINGS_MENU.h + (this.isMosses() ? SETTINGS_MENU.row + 2 : 0), at: { x: Math.max(8, Math.round(x)), y: Math.round(y) }, props: { role: "settings-menu" } });
   }
 
   // Popup body (role "settings-menu").
@@ -413,6 +413,7 @@ class AgentHud extends View {
       .child(row("layout-mosses", "모세스 (기본)", "궤도 관제 콘솔 · 시스템 = 작업 공간", cur === MOSSES, () => this.setLayout(MOSSES)))
       .child(row("layout-guild", "모험가 길드 회관", null, cur === GUILD, () => this.setLayout(GUILD)))
       .child(div().flex_none().h(1).my(4).bg(P.line))
+      .children(this.isMosses() ? [this.mzMainSizeRow(SETTINGS_MENU.row, UI.text.body)] : []) // 2026-12-15 (user) not on the picture itself: it is set once
       .child(row("app-settings", "Herdr 앱 설정 열기", null, false, () => run("app.settings")));
   }
 
