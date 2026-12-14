@@ -30,6 +30,14 @@ test("a link between satellites: one thin faint line, still; it asks for no step
   } finally { globalThis.window.paint_path = paint0; w.end(); }
 });
 
+test("satellites kept for the next work (mz.keep): the disc's own colours, one path a colour however many, no pin, no other difference", async () => {
+  const keep = { labels: { "mz.keep": "1" } }, paint0 = globalThis.window.paint_path, look = async (marks) => { const w = await scene(marks.map((k, i) => unit(i, "idle", k ? keep : {}))); let seen = []; globalThis.window.paint_path = (p, c) => { seen.push({ c, n: p.polys.length }); return paint0(p, c); };
+    try { w.look(w.moons); assert.deepEqual(w.BAD, []); return { seen, step: w.SCENE.step }; } finally { globalThis.window.paint_path = paint0; w.end(); } };
+  const none = await look([0, 0, 0, 0]), two = await look([1, 0, 1, 0]), all = await look([1, 1, 1, 1]), total = (l) => l.seen.reduce((t, p) => t + p.n, 0), gold = (l) => l.seen.filter((p) => /^#(4a3c24|ecdcb4|a8915f)/.test(p.c));
+  assert.equal(gold(none).length, 0); assert.ok(gold(two).length >= 1 && gold(two).length <= 4); assert.equal(gold(all).length, all.seen.length, "all of them kept: no other disc"); assert.equal(new Set(two.seen.map((p) => p.c)).size, two.seen.length, "one path a colour");
+  assert.deepEqual([total(two), total(all)], [total(none), total(none)], "the same shapes"); assert.deepEqual([two.step, all.step], [none.step, none.step]);
+});
+
 test("the views' beats come on the same ticks: 60 and 240 ms, 120 and 240", async () => {
   const w = await scene([unit(0, "idle")]); try { w.SCENE.on = true; const at = {}, ticks = []; for (const ms of [60, 120, 240]) { at[ms] = []; w.beat({}, { timer: { every: (_n, f) => ticks.push(() => f({ notify: () => at[ms].push(w.now()) })) } }, () => ms); }
     for (let t = 0; t < 12000; t += 16) { for (const f of ticks) f(); w.wait(16); }

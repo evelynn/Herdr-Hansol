@@ -170,6 +170,8 @@ const MOON_FACE = [
   }),
 ];
 const MOON_CRATERS = [circle(-0.29, -0.21, 0.22, 7), circle(0.16, -0.43, 0.13, 6)];
+// A satellite's disc [dark, lit, craters]: an ordinary one; 2026-12-15 (user: its own colour, not a pin) one kept for the next work (hc label mz.keep=1), a dull ivory gold, paler than the amber of a decision.
+const MOON_C = [["#203550", "#b0c7df", "#647e9a"], ["#4a3c24", "#ecdcb4", "#a8915f"]];
 const PROBE = [[0, -4.8], [2, -1.5], [5.4, 0], [2, 1.5], [0, 4.8], [-2, 1.5], [-5.4, 0], [-2, -1.5]];
 const MARK_BOX = (w, h) => PathBuilder.fill().add_polygon([[8 - w, 8 - h], [8 + w, 8 - h], [8 + w, 8 + h], [8 - w, 8 + h]], true), MARK_P = (k) => PathBuilder.fill().add_polygon(PROBE.map(([dx, dy]) => [8 + dx * k, 8 + dy * k]), true);
 const MARK_PROBE = [["probe-rim", () => MARK_P(1.23), "#06121f"], ["probe", () => MARK_P(1), "#7ff0ff"]];
@@ -287,25 +289,24 @@ class MzMoons extends View {
   /** The moons at ms: { step: the time till they are worth drawing again, list: [path, colour, the light's breath: from, period], acts: what turns round them (act) }. */
   moons(ms) {
     const list = [], acts = [], put = (b, colour, from, period) => list.push([b.build(), colour, from, period]), fx = (SCENE.fx ?? 0) > ms, B = SCENE.bodies; orbitReach();
-    let dark = PathBuilder.fill(), lit = PathBuilder.fill(), craters = PathBuilder.fill(), far = null, mark = null, pins = null, n = 0, fast = 0; const rings = new Map();
+    const discs = MOON_C.map(() => ({ dark: null, lit: null, craters: null, far: null })); let mark = null, fast = 0; const rings = new Map();
     for (const b of SCENE.bodies) {
       const { s, x, y, rr } = moonAt(b, ms / 1000, ms); fast = Math.max(fast, (b.ar * 2 * Math.PI) / b.period);
       const back = hidden(b, x, y, s); // behind the planet: the disc and its state ring seen through it (2026-12-03)
-      if (back) far = (far ?? PathBuilder.fill()).add_polygon(circle(x, y, rr), true);
-      else { n++; dark = dark.add_polygon(circle(x, y, rr), true); lit = lit.add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
-        for (const crater of MOON_CRATERS) craters = craters.add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true); }
+      const m = discs[b.a.labels?.["mz.keep"] === "1" ? 1 : 0];
+      if (back) m.far = (m.far ?? PathBuilder.fill()).add_polygon(circle(x, y, rr), true);
+      else { m.dark = (m.dark ?? PathBuilder.fill()).add_polygon(circle(x, y, rr), true); m.lit = (m.lit ?? PathBuilder.fill()).add_polygon(MOON_FACE.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true);
+        for (const crater of MOON_CRATERS) m.craters = (m.craters ?? PathBuilder.fill()).add_polygon(crater.map(([dx, dy]) => [x + rr * dx, y + rr * dy]), true); }
       const sk = stateOf(b.a).key, ask = b.a.status === "blocked", work = sk === "working", colour = sc(sk) + (back ? "8c" : b.sel || ask ? "ff" : work ? "4d" : sk === "idle" ? "70" : "e0"), key = `${colour}|${ask}|${work}`;
       const r = rings.get(key) ?? { colour, ask, work, b: PathBuilder.stroke(work ? 1.2 : 1.4) } // (2026-12-03 working: a faint thin ring, so its two white lights stand out); r.b = r.b.add_polygon(circle(x, y, rr + LANE.ring, 24), true); rings.set(key, r);
       if (!back) { const a = b.a, nSub = fx && b === B[0] ? 3 : Number(a.helpers) || 0, nSh = fx && b === B[0] ? 2 : Number(a.shells) || 0, marks = Array.from({ length: Math.min(MARKS_MAX, nSub + nSh) }, (_, i) => i < nSub);
         const arc = work ? ["arc-work", tn("#e6fdff"), 2417, LANE.ring] : sk === "shell" || (fx && b === B[1]) ? ["arc-shell", SHELL_C, 6981, LANE.act] : null; // (2026-12-03 working: on the moon's ring line, not outside it; near white: lights running on the cyan ring)
         if (arc || marks.length) acts.push({ id: a.id, x, y, rr, arc, marks }); }
       if (b.sel || SCENE.hot === b.a.id) mark = (mark ?? PathBuilder.stroke(1.2).dash_array([3, 3])).add_polygon(circle(x, y, rr + LANE.mark, 32), true); // the marked one: a dashed cyan ring
-      if (!back && b.a.labels?.["mz.keep"] === "1") { const px = x + rr * 0.8 + 2, py = y - rr * 0.8 - 7; pins = (pins ?? PathBuilder.fill()).add_polygon(circle(px, py, 3.5, 12), true).add_polygon([[px - 1.6, py + 2], [px + 1.6, py + 2], [px - 2.2, py + 8]], true); } // (head 7 px across, 2 px further out: clear of the working ring's brackets) // 2026-12-12 W3: kept for the next work (hc label mz.keep=1): a pin
     }
-    if (n) { put(dark, tn("#203550")); put(lit, tn("#b0c7df")); put(craters, tn("#647e9a")); }
-    if (far) put(far, tn("#b0c7df4d"));
+    MOON_C.forEach(([dark, lit, craters], i) => { const m = discs[i]; if (m.dark) { put(m.dark, tn(dark)); put(m.lit, tn(lit)); put(m.craters, tn(craters)); } if (m.far) put(m.far, tn(lit + "4d")); });
     if (mark) put(mark, NEON);
-    if (pins) put(pins, tn("#e9f1fb"));    for (const r of rings.values()) put(r.b, r.colour, ...(r.ask ? [0.35, 1400] : r.work ? [0.6, 3900] : [])); // asking / working: the ring's light breathes (the App's own animation)
+    for (const r of rings.values()) put(r.b, r.colour, ...(r.ask ? [0.35, 1400] : r.work ? [0.6, 3900] : [])); // asking / working: the ring's light breathes (the App's own animation)
     const want = 800 / Math.max(1, fast); return { step: want >= 120 ? 120 : want >= 80 ? 80 : want >= 60 ? 60 : 40, list, acts }; // (ticks of beat's clock)
   }
 }
