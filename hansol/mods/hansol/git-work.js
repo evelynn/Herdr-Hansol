@@ -8,6 +8,7 @@ import { exec, notify, openOverlay, props, readTextFile, run, setShared, shared 
 import { P } from "./common.js";
 import { C, mono, git, errText, gitOpenWin } from "./git-tree.js";
 import { NEON, NEON_FILL, cutRow, isMz } from "./mz-ui.js";
+import { TIP_W, tipText, tipPath, tipFull } from "./mosses-model.js";
 import { statusArgs, parseStatus, stageArgs, unstageArgs, commitArgs, workDiffArgs, pushArgs, branchesArgs, parseBranches, switchArgs, canSwitch,
   remotesArgs, parseRemotes, remoteUrlArgs, remoteInfo, diffRows, parseListening, envMissing, packageScripts, ago } from "./git-rules.js";
 
@@ -218,7 +219,7 @@ export class GitWorkPart {
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(800).text_color(P.ink).child(title)).when(!!right, (e) => e.child(right));
   }
   gitLinkRow(id, left, title, sub, right, url, rightColor = C.dim) {
-    return h_flex().id(id).flex_none().h(30).px(12).gap(10).items_center().cursor_pointer().hover((s) => s.bg(C.hover)).tooltip(url ? `${title}\n${url}` : title)
+    return h_flex().id(id).flex_none().h(30).px(12).gap(10).items_center().cursor_pointer().hover((s) => s.bg(C.hover)).tooltip(url ? tipText(tipPath(url), "누르면 브라우저로 열기") : tipFull(title))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); if (url) cx.open_url(url); })
       .child(div().w(72).flex_none().whitespace_nowrap().truncate().font_family(mono()).text_size(12).text_color(P.blue).child(left))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(P.ink).child(title))
@@ -232,11 +233,11 @@ export class GitWorkPart {
         .flex().items_center().justify_center().text_size(11).font_weight(800).text_color("#ffffff").child(full ? "✓" : half ? "–" : ""); };
     const scol = (x) => x.untracked ? C.add : (x.staged ? x.x : x.y) === "D" ? C.del : (x.staged ? x.x : x.y) === "A" ? C.add : P.blue;
     const head = h_flex().id("git-work-head").flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(C.line)
-      .child(this.gitTextBtn("git-branch-pick", `브랜치: ${br?.name ?? "(없음)"} ▾`, "로컬 브랜치 목록 (누르면 전환)", (cx) => { w.brOpen = !w.brOpen; cx.notify(); }))
+      .child(this.gitTextBtn("git-branch-pick", `브랜치: ${br?.name ?? "(없음)"} ▾`, "브랜치 목록 열기", (cx) => { w.brOpen = !w.brOpen; cx.notify(); }))
       .child(div().flex_1())
-      .child(this.gitTextBtn("git-stage-all", "모두 스테이지", "git add -A", (cx) => this.gitWrite(["add", "-A"], null, cx)))
-      .child(this.gitTextBtn("git-unstage-all", "모두 내리기", "git restore --staged :/", (cx) => this.gitWrite(["restore", "--staged", ":/"], null, cx)))
-      .child(this.gitTextBtn("git-work-refresh", "다시 읽기", "작업 파일 상태 다시 읽기", (cx) => cx.spawn(async (cx2) => this.gitLoadStatus(cx2, true))));
+      .child(this.gitTextBtn("git-stage-all", "모두 스테이지", "모든 변경을 커밋에 넣기", (cx) => this.gitWrite(["add", "-A"], null, cx)))
+      .child(this.gitTextBtn("git-unstage-all", "모두 내리기", "커밋에서 모두 빼기\n파일 내용은 그대로", (cx) => this.gitWrite(["restore", "--staged", ":/"], null, cx)))
+      .child(this.gitTextBtn("git-work-refresh", "다시 읽기", "변경 목록 다시 읽기", (cx) => cx.spawn(async (cx2) => this.gitLoadStatus(cx2, true))));
     const brList = !w.brOpen ? null : v_flex().id("git-branches").flex_none().max_h(160).overflow_y_scrollbar().border_b(1).border_color(C.line).py(2)
       .children((w.branches ?? []).map((b, i) => h_flex().id(`git-br-${i}`).h(26).px(14).gap(8).items_center().cursor_pointer().hover((s) => s.bg(C.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); if (!b.head) this.gitSwitch(b.name, cx); })
@@ -246,17 +247,17 @@ export class GitWorkPart {
       .children(w.state !== "ready" ? [div().p(8).text_size(13).text_color(w.state === "error" ? C.del : P.muted).child(w.state === "error" ? w.error : "읽는 중…")]
         : !items.length ? [div().p(8).text_size(13).text_color(P.muted).child("변경된 파일 없음 (작업 트리 깨끗함)")]
         : [...items.slice(0, LIST_MAX).map((x, i) => { const parts = x.path.split("/"), nm = parts.pop(), on = w.sel === x.path;
-          return h_flex().id(`gw-${i}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().when(on, (e) => e.bg(C.sel)).hover((s) => s.bg(on ? C.sel : C.hover)).tooltip(x.from ? `${x.from} → ${x.path}` : x.path)
+          return h_flex().id(`gw-${i}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().when(on, (e) => e.bg(C.sel)).hover((s) => s.bg(on ? C.sel : C.hover)).tooltip(x.from ? tipText(tipPath(x.from), `→ ${tipPath(x.path, TIP_W - 2)}`) : tipPath(x.path))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.gitWorkDiff(x, cx); })
-            .child(div().id(`gw-box-${i}`).flex_none().cursor_pointer().tooltip(x.staged && !x.changed ? "스테이지 내리기" : "스테이지").on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .child(div().id(`gw-box-${i}`).flex_none().cursor_pointer().tooltip(tipText(x.staged && !x.changed ? "커밋에서 빼기" : "커밋에 넣기")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
               .on_click((_e, cx) => { cx.stop_propagation(); this.gitToggle(x, cx); }).child(box(x)))
             .child(div().w(20).flex_none().font_family(mono()).text_size(12).font_weight(800).text_color(scol(x)).child(x.untracked ? "U" : `${x.x.trim()}${x.y.trim()}`))
             .child(h_flex().flex_1().min_w(0).child(div().min_w(0).truncate().text_size(13).text_color(P.ink).child(nm)).child(div().min_w(0).ml(6).truncate().text_size(11).text_color(C.dim).child(parts.join("/")))); }), ...(items.length > LIST_MAX ? [div().p(8).text_size(12).text_color(P.muted).child(`외 ${items.length - LIST_MAX}개는 목록에서 생략 (모두 스테이지·내리기는 전체에 적용)`)] : [])]);
     const ahead = g.sync?.ahead ?? 0, canPush = !!br && (ahead > 0 || !g.upstream);
     const commit = h_flex().id("git-commit-row").flex_none().px(12).py(8).gap(8).items_center().border_t(1).border_b(1).border_color(C.line)
       .child(div().flex_1().min_w(0).child(this.gitMsgIn ? Input.new(this.gitMsgIn) : div().text_color(C.del).child("입력 칸을 만들지 못함")))
-      .child(this.gitTextBtn("git-commit", g.writing ? "실행 중…" : `커밋${staged ? ` (${staged})` : ""}`, "스테이지한 파일을 이 메시지로 커밋 (git commit -m)", (cx) => this.gitCommit(cx)))
-      .child(this.gitTextBtn("git-push", g.net === "push" ? "푸시 중…" : !g.upstream ? "푸시 (새 원격 브랜치)" : `푸시 ↑${ahead}`, canPush ? "확인 창을 거쳐 푸시" : "올릴 커밋이 없음", (cx) => { if (canPush && !g.net) this.gitAskPush(cx); }, canPush));
+      .child(this.gitTextBtn("git-commit", g.writing ? "실행 중…" : `커밋${staged ? ` (${staged})` : ""}`, "고른 파일을 이 메시지로 커밋", (cx) => this.gitCommit(cx)))
+      .child(this.gitTextBtn("git-push", g.net === "push" ? "푸시 중…" : !g.upstream ? "푸시 (새 원격 브랜치)" : `푸시 ↑${ahead}`, canPush ? "확인 후 푸시" : "올릴 커밋이 없음", (cx) => { if (canPush && !g.net) this.gitAskPush(cx); }, canPush));
     let diff = v_flex().id("git-work-diff").flex_1().min_h(0).min_w(0);
     if (!w.sel) diff = diff.child(this.gitEmpty(items.length ? "파일을 누르면 diff 표시 · 왼쪽 상자: 스테이지" : ""));
     else { const rows = w.diff?.rows;
@@ -272,7 +273,7 @@ export class GitWorkPart {
     const g = this.gw, R = g.remote ?? { state: "loading" }, info = R.info;
     const top = h_flex().id("git-remote-head").flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(C.line)
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(P.ink).child(info ? `${info.kind === "github" ? "GitHub" : info.kind === "gitlab" ? "GitLab" : "원격"} · ${info.host}/${info.path}` : "원격 저장소"))
-      .when(!!info?.web, (e) => e.child(this.gitTextBtn("git-remote-web", "웹에서 열기", info.web, (cx) => cx.open_url(info.web))))
+      .when(!!info?.web, (e) => e.child(this.gitTextBtn("git-remote-web", "웹에서 열기", tipPath(info.web), (cx) => cx.open_url(info.web))))
       .child(this.gitTextBtn("git-remote-refresh", R.state === "loading" ? "읽는 중…" : "다시 읽기", "원격 목록 다시 읽기", (cx) => cx.spawn(async (cx2) => this.gitLoadRemote(cx2))));
     const body = v_flex().id("git-remote-body").flex_1().min_h(0).overflow_y_scrollbar();
     const msg = { loading: info?.kind === "gitlab" ? "GitLab에서 읽는 중… (10초 이상 걸릴 수 있음)" : "읽는 중…", none: "원격 저장소가 없음", "local-only": "원격 머신의 저장소: PR·MR 보기는 이 PC 저장소에서만 됨", other: "GitHub·GitLab이 아닌 원격: 웹에서 열기만 가능", error: `읽지 못함: ${R.error ?? ""}` }[R.state];
@@ -297,15 +298,15 @@ export class GitWorkPart {
   gitToolsPane() {
     const g = this.gw, T = g.tools ?? { state: "loading" }, local = !g.on;
     const btns = h_flex().id("git-tool-btns").flex_none().px(12).py(8).gap(8).flex_wrap().border_b(1).border_color(C.line)
-      .when(local, (e) => e.child(this.gitTextBtn("git-t-explorer", "탐색기로 열기", winPath(g.root), (cx) => this.gitTool("explorer", cx)))
-        .child(this.gitTextBtn("git-t-code", "VS Code로 열기", "code <폴더>", (cx) => this.gitTool("code", cx))))
-      .when(local, (e) => e.child(this.gitTextBtn("git-t-term", "이 폴더에서 새 터미널", "새 탭 (Herdr)", (cx) => this.gitTool("terminal", cx))))
-      .when(!!g.remote?.info?.web, (e) => e.child(this.gitTextBtn("git-t-web", "저장소 웹", g.remote.info.web, (cx) => this.gitTool("web", cx))));
+      .when(local, (e) => e.child(this.gitTextBtn("git-t-explorer", "탐색기로 열기", tipPath(winPath(g.root)), (cx) => this.gitTool("explorer", cx)))
+        .child(this.gitTextBtn("git-t-code", "VS Code로 열기", "이 폴더를 VS Code로 열기", (cx) => this.gitTool("code", cx))))
+      .when(local, (e) => e.child(this.gitTextBtn("git-t-term", "이 폴더에서 새 터미널", "새 탭에 터미널 열기", (cx) => this.gitTool("terminal", cx))))
+      .when(!!g.remote?.info?.web, (e) => e.child(this.gitTextBtn("git-t-web", "저장소 웹", tipPath(g.remote.info.web), (cx) => this.gitTool("web", cx))));
     const body = v_flex().id("git-tools-body").flex_1().min_h(0).overflow_y_scrollbar();
     if (T.state !== "ready") return v_flex().id("git-tools").flex_1().min_h(0).child(btns).child(this.gitEmpty("읽는 중…"));
     const line = (id, text, color = P.muted) => div().id(id).px(12).py(5).text_size(12).text_color(color).child(text);
     body.child(this.gitSection("git-t-scripts", `프로젝트 명령 (package.json) ${T.scripts.length}개`))
-      .children(T.scripts.length ? T.scripts.map((s, i) => h_flex().id(`git-sc-${i}`).h(28).px(12).gap(10).items_center().cursor_pointer().hover((e) => e.bg(C.hover)).tooltip(`새 탭에서 npm run ${s.name}`)
+      .children(T.scripts.length ? T.scripts.map((s, i) => h_flex().id(`git-sc-${i}`).h(28).px(12).gap(10).items_center().cursor_pointer().hover((e) => e.bg(C.hover)).tooltip(tipText("새 탭에서 실행", `npm run ${s.name}`))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); if (local) this.gitTool("script", cx, s.name); })
         .child(div().w(120).flex_none().truncate().font_family(mono()).text_size(12).font_weight(700).text_color(P.blue).child(s.name))
         .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(12).text_color(C.dim).child(s.cmd))) : [line("git-sc-none", "package.json의 scripts 없음")]);
@@ -313,7 +314,7 @@ export class GitWorkPart {
     body.child(this.gitSection("git-t-env", ".env 점검 (키 이름만, 값은 읽어 보이지 않음)"))
       .child(line("git-env-1", e.example ? `${e.example} 기준 · .env ${e.has ? "있음" : "없음"}` : e.has ? ".env 있음 · 비교할 .env.example 없음" : ".env·.env.example 없음", e.example && !e.has ? C.tag : P.muted))
       .when(!!e.example, (el) => el.child(line("git-env-2", e.missing.length ? `.env에 빠진 키 ${e.missing.length}개: ${e.missing.join(", ")}` : "빠진 키 없음", e.missing.length ? C.tag : C.add)));
-    if (local) body.child(this.gitSection("git-t-ports", `열린 포트 (LISTENING) ${T.ports ? T.ports.length + "개" : ""}`, this.gitTextBtn("git-t-ports-re", "다시 읽기", "netstat -ano", (cx) => cx.spawn(async (cx2) => this.gitLoadPorts(cx2)))))
+    if (local) body.child(this.gitSection("git-t-ports", `열린 포트 (LISTENING) ${T.ports ? T.ports.length + "개" : ""}`, this.gitTextBtn("git-t-ports-re", "다시 읽기", "열린 포트 다시 찾기", (cx) => cx.spawn(async (cx2) => this.gitLoadPorts(cx2)))))
       .children(!T.ports ? [line("git-pt-wait", "읽는 중…")] : T.ports.map((p, i) => h_flex().id(`git-pt-${i}`).h(24).px(12).gap(10).items_center()
         .child(div().w(60).flex_none().font_family(mono()).text_size(12).font_weight(700).text_color(P.ink).child(String(p.port)))
         .child(div().w(120).flex_none().truncate().font_family(mono()).text_size(11).text_color(C.dim).child(p.addr))

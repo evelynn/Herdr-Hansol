@@ -13,6 +13,7 @@ import { headHeight } from "./ui-rules.js";
 import { fitScreenLines, stripTerminalFrame } from "./tool-lines.js";
 import { iconBtn } from "./ui.js";
 import { LINE, cutRow, isMz, tn } from "./mz-ui.js";
+import { tipText, tipFull } from "./mosses-model.js";
 import { icon } from "./icons.js";
 import { endAgent, endQuestion, runAgentOps } from "./actions.js";
 import { screenLineKind } from "./screen-highlights.js";
@@ -500,7 +501,7 @@ export class ChatPart {
       .child(div().flex_1().min_w(0).truncate().text_size(16).font_weight(700).text_color(P.ink).child(p.name ?? ""))
       .child(div().flex_none().px(8).py(3).rounded(RAD(6)).bg("#334155").text_size(13).font_weight(700).text_color("#c2cede").child("셸"))
       // ending the shell itself (asked first; room.js confirmYes "shell-end"): kill, then remove the finished terminal from the list
-      .when(!!p.address, (e) => e.child(h_flex().id("pick-end").tooltip("셸 세션을 종료하고 목록에서 지웁니다. 확인 후 진행하며 되돌릴 수 없습니다").flex_none().h(36).px(10).gap(6).items_center().rounded(RAD(8)).border(1).border_color("#f0d2d8").bg(P.paper).cursor_pointer()
+      .when(!!p.address, (e) => e.child(h_flex().id("pick-end").tooltip(tipText("셸 종료 · 목록에서 삭제", "확인 후 진행, 되돌릴 수 없음")).flex_none().h(36).px(10).gap(6).items_center().rounded(RAD(8)).border(1).border_color("#f0d2d8").bg(P.paper).cursor_pointer()
         .hover((s) => s.bg("#472c36")).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.askShellEnd(p); })
         .child(icon("trash", 16, "#d6455d")).child(div().text_size(14).font_weight(700).text_color("#d6455d").child("종료"))))
       .child(iconBtn("pick-fold", "right", () => setShared("hansol.rcollapse", { on: true, at: Date.now() }), { size: 36, isize: 20 })) // ★103-4 fold to the edge
@@ -607,7 +608,7 @@ export class ChatPart {
     return v_flex().id(`pm-${i}`).w_full().gap(3)
       .child(h_flex().gap(6).items_center().text_size(13)
         .child(div().font_weight(700).text_color(user ? P.blue : P.ink).child(user ? "사용자" : agentName))
-        .when(!!from, (e) => e.child(div().id(`pm-from-${i}`).flex_none().text_size(11).text_color(P.muted).tooltip(String(from)).child("상위 에이전트")))
+        .when(!!from, (e) => e.child(div().id(`pm-from-${i}`).flex_none().text_size(11).text_color(P.muted).tooltip(tipFull(from)).child("상위 에이전트")))
         .child(div().flex_1())
         .child(div().flex_none().text_color(P.muted).child(m.at ? clock(m.at) : "")))
       .child(div().w_full().px(14).py(10).rounded(RAD(12)).bg(user ? "#274565" : P.select).border(user ? 1 : 0).border_color("#4e739e").text_size(17).text_color(P.ink).child(soft(body)));

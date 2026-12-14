@@ -11,6 +11,7 @@ import { cleanWidths, LEFT_W, ellipsize, nameEm, clipName, tidyCut, UI, PANEL_HI
 import { icon } from "./icons.js";
 import { openTerminalWindow } from "./terminal-window.js";
 import { isMz, NEON, NEON_FILL, LINE, R_OUT, R_IN, cutTag, appear, tn, FLAG_C, FLAG_INK } from "./mz-ui.js";
+import { tipFull } from "./mosses-model.js";
 // 2026-12-12 a MOSSES flagship (기함) row: the floor marks it in its board rows (shared "hansol.mzBoard" rows[].flag)
 const isFlagRow = (r) => !!r?.address && (shared("hansol.mzBoard")?.rows ?? []).some((x) => x.flag && x.address === r.address);
 
@@ -420,7 +421,7 @@ export class PanelPart {
             .child(mz ? div().flex_none().whitespace_nowrap().text_size(11).font_family("Consolas").text_color(P.muted).child(String(count)) : div().flex_none().min_w(24).h(22).px(7).flex().items_center().justify_center().rounded(11).bg("#334155").text_size(TXT.small).font_weight(700).text_color(P.ink).child(String(count))))
         // ★107 "⋯" (the menu: folder / 名前を変える / 閉じる): on hover, while open, and always on an empty space (so it can be closed)
         .when(!sel && !!id && (show || menuOn || !!h.empty), (e) => e.child(iconBtn(`sp-more-${id}`, "more", (cx2) => { this.spMenu = menuOn ? null : id; cx2.notify(); }, { size: BTN, isize: ICO, color: P.ink, frame: true, active: menuOn, tip: "메뉴" })))
-        .when(trashOk, (e) => e.child(iconBtn(`sp-trash-${okey ?? h.key}`, "trash", () => { this.spMenu = null; askDel(); }, { size: BTN, isize: ICO, red: true, tip: "공간 삭제: 안의 터미널도 종료됩니다 (확인 후 진행)" })))
+        .when(trashOk, (e) => e.child(iconBtn(`sp-trash-${okey ?? h.key}`, "trash", () => { this.spMenu = null; askDel(); }, { size: BTN, isize: ICO, red: true, tip: "공간 삭제\n안의 터미널도 모두 종료" })))
         // ★103-2 "＋" on every heading (always shown). ★107: it opens the launch window with THIS room chosen. ★105: a filled blue square like codex_3
         .when(!sel && plusOk, (e) => e.child(mz ? iconBtn(`sp-plus-${okey}`, "plus", (cx2) => { this.newAgentFor(okey, null); cx2.notify(); }, { size: BTN, isize: 16, color: NEON, tip: "에이전트 추가" }) : div().id(`sp-plus-${okey}`).flex_none().w(BTN).h(BTN).flex().items_center().justify_center().rounded(RAD(8)).bg(P.select).cursor_pointer().hover((s) => s.bg("#314e70"))
           .on_mouse_down("left", stop).on_click((_e, cx2) => { cx2.stop_propagation(); this.newAgentFor(okey, null); cx2.notify(); }).child(icon("plus", 18, P.blue))));
@@ -454,7 +455,7 @@ export class PanelPart {
             return ln.model ? h_flex().id(`pn-name-${r.key}`).flex_1().min_w(0).gap(6).items_center().child(div().flex_none().text_size(mz ? 13.5 : TXT.body).text_color(P.ink).child(ln.text))
                 .child(div().id(`pn-model-${r.key}`).flex_none().text_size(mz ? 11 : TXT.small).text_color(P.muted).child(ln.model)).child(div().flex_1().min_w(0))
               : div().id(`pn-name-${r.key}`).flex_1().min_w(0).truncate().text_size(mz ? 13.5 : TXT.body).text_color(P.ink)
-                .when(nameCut(r, tg), (e) => e.tooltip(String(r.label))) // ★14a C1: a name cut by "…" shows in full as the pointer's tooltip (the same `.tooltip` as iconBtn's tip)
+                .when(nameCut(r, tg), (e) => e.tooltip(tipFull(r.label))) // ★14a C1: a name cut by "…" shows in full as the pointer's tooltip (the same `.tooltip` as iconBtn's tip)
                 .child(ln.text); })()) // ★107 W1: min_w 0 (rowTags leaves the name its room); the right-hand actions never get pushed out
         .when(!ren && tg.workers, (e) => e.child(div().flex_none().px(6).py(1).rounded(RAD(8)).bg("#493a24").text_size(TXT.small).text_color("#f4ce76").child(`작업자 ${r.kids}`)))
         // ★97 the leader split from its workers: a "まとめる" button (★101-5: no red 別室 tag any more — the teams come together by themselves). ★104 U7: 32px high

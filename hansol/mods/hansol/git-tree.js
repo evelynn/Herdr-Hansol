@@ -8,6 +8,7 @@ import { P } from "./common.js";
 import { icon } from "./icons.js";
 import { iconBtn } from "./ui.js";
 import { NEON, LINE, RULE, R_OUT, WIN_BG, WIN_HEAD, cutRow, cutIconButton, isMz, tn } from "./mz-ui.js";
+import { tipText, tipPath } from "./mosses-model.js";
 import { spaceForIsland } from "./actions.js";
 import { LOG_N, fetchArgs, netReason, parseRemotes, remotesArgs, pullArgs, upstreamArgs, syncArgs, parseSync, ago, currentBranch, diffArgs, diffRows, fileArgs, folderKey, joinFiles, laneColor, layoutLanes, logArgs, parseLog, parseShow, rootArgs, showArgs, spaceFolder, stamp } from "./git-rules.js";
 
@@ -115,14 +116,14 @@ export class GitPart {
     gitOpenWin(p.role, this.gitBase(), { width: box.w, height: h }, { x: box.x, y: top });
   }
   gitWinButtons() {
-    const b = (id, label, tip, fn) => isMz() ? cutIconButton(id, 30, 26, div().text_size(15).text_color(P.ink).child(label), tip, () => fn()) : div().id(id).flex_none().w(34).h(32).flex().items_center().justify_center().rounded(6).text_size(16).text_color(P.ink).cursor_pointer().tooltip(tip)
+    const b = (id, label, tip, fn) => isMz() ? cutIconButton(id, 30, 26, div().text_size(15).text_color(P.ink).child(label), tip, () => fn()) : div().id(id).flex_none().w(34).h(32).flex().items_center().justify_center().rounded(6).text_size(16).text_color(P.ink).cursor_pointer().tooltip(tipText(tip))
       .hover((s) => s.bg(P.press)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(); }).child(label);
     return [b("git-dock-left", "◧", "왼쪽 절반에 붙이기", () => this.gitDock("left")), b("git-dock-right", "◨", "오른쪽 절반에 붙이기", () => this.gitDock("right")),
       b("git-dock-full", "▣", "화면 전체로 넓히기", () => this.gitDock("full"))];
   }
   gitGrip() {
     const p = props() ?? {};
-    return div().id("git-grip").flex_none().w(36).h_full().flex().items_center().justify_center().cursor_nwse_resize().text_size(13).text_color(P.muted).tooltip("끌어서 창 크기 조절")
+    return div().id("git-grip").flex_none().w(36).h_full().flex().items_center().justify_center().cursor_nwse_resize().text_size(13).text_color(P.muted).tooltip(tipText("끌어서 크기 조절"))
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
         const vp = globalThis.window?.viewport_size?.(); if (!(vp?.width > 0 && vp?.height > 0)) return;
@@ -237,10 +238,10 @@ export class GitPart {
       .child(iconBtn("git-close", "x", () => closeOverlay(props()?.overlay), { size: 32, isize: 16, tip: "닫기", color: isMz() ? "#f0a0ac" : undefined }));
   }
   gitTextBtn(id, label, tip, fn, warn = false) {
-    if (isMz()) return cutRow(h_flex().id(id).flex_none().items_center().cursor_pointer().tooltip(tip).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }),
+    if (isMz()) return cutRow(h_flex().id(id).flex_none().items_center().cursor_pointer().tooltip(tipText(tip)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }),
       28, 8, warn ? C.tag + "22" : tn("#0a132399"), warn ? C.tag + "aa" : LINE, div().px(4).flex().items_center().text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).hover((s) => s.text_color("#ffffff")).child(label));
     return div().id(id).flex_none().h(30).px(10).flex().items_center().rounded(6).border(1).border_color(warn ? C.tag : C.line).bg(warn ? "#493a24" : P.white)
-      .text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).cursor_pointer().tooltip(tip).hover((s) => s.bg(P.press))
+      .text_size(12).font_weight(700).text_color(warn ? C.tag : P.ink).cursor_pointer().tooltip(tipText(tip)).hover((s) => s.bg(P.press))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }).child(label);
   }
   gitRefChip(ref, color, id) {
@@ -289,14 +290,14 @@ export class GitPart {
       ...(branch ? [isMz() ? cutRow(h_flex().id("git-branch").flex_none().items_center(), 24, 7, NEON + "22", NEON + "aa", h_flex().max_w(240).gap(4).items_center().child(icon("check", 12, NEON)).child(div().min_w(0).truncate().text_size(12).font_weight(700).text_color(NEON).child(branch)))
         : h_flex().id("git-branch").flex_none().max_w(260).h(24).px(8).gap(4).items_center().rounded(6).bg("#1e4f8a").child(icon("check", 12, "#ffffff")).child(div().min_w(0).truncate().text_size(12).font_weight(700).text_color("#ffffff").child(branch))] : []),
       div().flex_none().text_size(12).text_color(C.dim).child(g.state === "ready" ? `커밋 ${g.commits.length}개${g.commits.length >= LOG_N ? " (최근)" : ""}` : ""),
-      ...(g.sync ? [div().id("git-sync").flex_none().text_size(12).font_weight(700).text_color(g.sync.behind ? C.tag : C.dim).tooltip(`${g.upstream} 기준: 앞섬 ${g.sync.ahead}개 · 뒤처짐 ${g.sync.behind}개`).child(`↑${g.sync.ahead} ↓${g.sync.behind}`)] : []),
+      ...(g.sync ? [div().id("git-sync").flex_none().text_size(12).font_weight(700).text_color(g.sync.behind ? C.tag : C.dim).tooltip(tipText(tipPath(g.upstream), `앞섬 ${g.sync.ahead}개 · 뒤처짐 ${g.sync.behind}개`)).child(`↑${g.sync.ahead} ↓${g.sync.behind}`)] : []),
     ], actions = [
-      this.gitTextBtn("git-open-changes", g.work?.items?.length ? `변경 ${g.work.items.length}` : "변경", "작업 파일 변경 · 스테이지 · 커밋 · 푸시 · 브랜치 전환", (cx) => this.gitPane("changes", cx), !!g.work?.items?.length),
-      this.gitTextBtn("git-open-remote", "원격", "GitHub PR·CI / GitLab MR·이슈·파이프라인", (cx) => this.gitPane("remote", cx)),
-      this.gitTextBtn("git-open-tools", "도구", "탐색기·VS Code·새 터미널·npm 명령·.env 점검·열린 포트", (cx) => this.gitPane("tools", cx)),
-      this.gitTextBtn("git-fetch", g.net === "fetch" ? `가져오는 중… ${g.netDone ?? 0}/${g.netTotal ?? 0}` : "가져오기", "원격마다 새 커밋 가져오기 (git fetch <원격>, 작업 파일은 그대로)", (cx) => cx.spawn(async (cx2) => this.gitNetRun("fetch", cx2))),
+      this.gitTextBtn("git-open-changes", g.work?.items?.length ? `변경 ${g.work.items.length}` : "변경", "바뀐 파일 보기\n커밋 · 푸시 · 브랜치 전환", (cx) => this.gitPane("changes", cx), !!g.work?.items?.length),
+      this.gitTextBtn("git-open-remote", "원격", "PR · MR · 이슈 · CI 보기", (cx) => this.gitPane("remote", cx)),
+      this.gitTextBtn("git-open-tools", "도구", "폴더 열기 · npm 실행\n.env · 열린 포트 확인", (cx) => this.gitPane("tools", cx)),
+      this.gitTextBtn("git-fetch", g.net === "fetch" ? `가져오는 중… ${g.netDone ?? 0}/${g.netTotal ?? 0}` : "가져오기", "원격의 새 커밋 받아 두기\n작업 파일은 그대로", (cx) => cx.spawn(async (cx2) => this.gitNetRun("fetch", cx2))),
       ...(g.upstream ? [this.gitTextBtn("git-pull", g.net === "pull" ? "당겨오는 중…" : Date.now() - (g.pullAsk ?? 0) < 5000 ? "다시 눌러 실행" : "당겨오기",
-        `${g.upstream}의 새 커밋을 현재 브랜치에 반영 (git pull --ff-only: 병합 커밋을 만들지 않고, 충돌이 나면 실행하지 않음)`, (cx) => {
+        "새 커밋을 지금 브랜치에 반영\n충돌하면 실행 안 함", (cx) => {
           if (g.net) return;
           if (Date.now() - (g.pullAsk ?? 0) >= 5000) { g.pullAsk = Date.now(); cx.notify(); cx.timer?.after?.(5000, (c2) => c2.notify()); return; } // the first press asks, the second (within 5 s) pulls
           g.pullAsk = 0; cx.spawn(async (cx2) => this.gitNetRun("pull", cx2)); }, Date.now() - (g.pullAsk ?? 0) < 5000)] : []),
@@ -340,7 +341,7 @@ export class GitPart {
     const pane = v_flex().id("git-detail").flex_1().min_w(0).h_full()
       .child(h_flex().flex_none().h(36).px(12).gap(8).items_center().bg(C.head).border_b(1).border_color(C.line)
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(700).text_color(C.dim).child(d?.commit ? `커밋 상세 · ${d.hash.slice(0, 10)}` : "커밋 상세"))
-        .child(this.gitTextBtn("git-detail-close", "상세 닫기", "그래프만 보기 (같은 커밋을 다시 눌러도 닫힘)", () => this.gitShowDetail(null))));
+        .child(this.gitTextBtn("git-detail-close", "상세 닫기", "그래프만 보기", () => this.gitShowDetail(null))));
     if (!d) return pane.child(this.gitEmpty("커밋을 누르면 상세가 여기에 보임"));
     if (d.state === "error") return pane.child(this.gitEmpty(`커밋을 읽지 못함\n${d.error ?? ""}`, true));
     const c = d.commit, font = mono();
@@ -368,7 +369,7 @@ export class GitPart {
         : !files.length ? [div().p(8).text_size(13).text_color(P.muted).child("변경 파일 없음")]
         : files.map((f, i) => { const parts = f.path.split("/"), nm = parts.pop(), on = d.file === f.path;
           return h_flex().id(`gf-${i}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().when(on, (e) => e.bg(C.sel)).hover((s) => s.bg(on ? C.sel : C.hover))
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.gitOpenDiff(d, f, cx); }).tooltip(f.path)
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.gitOpenDiff(d, f, cx); }).tooltip(tipPath(f.path))
             .child(div().w(14).flex_none().font_family(font).text_size(12).font_weight(800).text_color(scol(f.status)).child(f.status))
             .child(h_flex().flex_1().min_w(0).child(div().min_w(0).truncate().text_size(13).text_color(P.ink).child(nm)).child(div().min_w(0).ml(6).truncate().text_size(11).text_color(C.dim).child(parts.join("/"))))
             .when(f.add > 0, (e) => e.child(div().flex_none().text_size(11).text_color(C.add).child(`+${f.add}`)))

@@ -15,7 +15,7 @@ import { ICON_DIR, icon } from "./icons.js";
 import { UI, LOGO_W, LOGO_H, LOGO_HEAD, CARET, showCaret, chipPeople, chipAction, chipListHeight, CHIP_LIST, clipName, NAME_EM_FULL } from "./ui-rules.js";
 import { OfficePart, GUILD, MOSSES } from "./office.js";
 import { isMz, appear, tn, mzTheme } from "./mz-ui.js";
-import { THEMES, themeFor, toneOf } from "./mosses-model.js";
+import { THEMES, themeFor, toneOf, tipText } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -434,7 +434,7 @@ class AgentHud extends View {
       .children(THEMES.map((t) => {
         const selected = t.key === current;
         return div().id(`theme-${t.key}`).flex_none().w(size).h(size).flex().items_center().justify_center().rounded(6)
-          .border(1).border_color(selected ? t.neon : P.line).cursor_pointer().tooltip(t.label)
+          .border(1).border_color(selected ? t.neon : P.line).cursor_pointer().tooltip(tipText(t.label))
           .hover((s) => s.bg(P.raised)).on_click((_e, cx) => { this.setTheme(t.key); cx.notify(); })
           .child(div().w(16).h(16).rounded(8).bg(t.neon).flex().items_center().justify_center()
             .when(selected, (el) => el.child(icon("check", 12, "#0a0a0a"))));

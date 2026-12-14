@@ -190,6 +190,18 @@ export function newsSince(prev, list) {
 
 /** A line cut to n characters with "…" (characters, not UTF-16 units). */
 export const cut = (s, n) => { const c = [...String(s ?? "")]; return c.length > n ? c.slice(0, n - 1).join("") + "…" : c.join(""); };
+// 2026-12-15 (user) what the pointer shows over a thing (tooltip): two short lines at most, in widths of a Korean letter: what it is (its name, its state), then the one thing a press does.
+export const TIP_W = 24;
+export const tipW = (s) => [...String(s)].reduce((n, ch) => n + (ch.codePointAt(0) > 0x2e80 ? 1 : ch === " " ? 0.32 : 0.6), 0);
+const tipLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), tipFit = (list, w) => { let n = 0, i = 0; while (i < list.length && (n += tipW(list[i])) <= w) i++; return i; };
+const tipCut = (s, w) => { const t = tipLine(s), c = [...t]; return tipW(t) <= w ? t : c.slice(0, tipFit(c, w - tipW("…"))).join("").trimEnd() + "…"; };
+/** Its lines, each cut to fit. A line may be [name, state, ...]: then only the name is cut. */
+export const tipText = (...lines) => lines.flatMap((l) => (Array.isArray(l) ? [l] : String(l ?? "").split("\n")))
+  .map((l) => { if (!Array.isArray(l)) return tipCut(l, TIP_W); const rest = l.slice(1).map(tipLine).filter(Boolean).map((t) => " · " + t).join(""); return tipCut(tipCut(l[0], Math.max(6, TIP_W - tipW(rest))) + rest, TIP_W); }).filter(Boolean).slice(0, 2).join("\n");
+/** A path or an address on one line: its end stays, the middle goes. */
+export const tipPath = (p, w = TIP_W) => { const t = tipLine(p), c = [...t]; if (tipW(t) <= w) return t; const head = c.slice(0, tipFit(c, w / 4)), room = w - tipW(head.join("") + "…"), back = [...c].reverse(); return head.join("") + "…" + back.slice(0, tipFit(back, room)).reverse().join(""); };
+/** A text cut where it stands, shown over two lines. */
+export const tipFull = (s) => { const t = tipLine(s); if (tipW(t) <= TIP_W) return t; const c = [...t], i = tipFit(c, TIP_W), sp = c.slice(0, i + 1).lastIndexOf(" "), at = sp > i / 2 ? sp : i; return tipText(c.slice(0, at).join(""), c.slice(at).join("")); };
 /** "HH:MM" of a Date. */
 export const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 

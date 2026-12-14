@@ -5,6 +5,7 @@ import { P, STATE, SHELL_STATE, blockedText } from "./common.js";
 import { answerOnce, answerLocked, KEY_NOT_SENT } from "./approve.js";
 import { icon as svgIcon } from "./icons.js";
 import { NEON, LINE, RULE, R_OUT, WORK, WIN_HEAD, WIN_HEAD_SEL, cutTag, cutIconButton, tn } from "./mz-ui.js";
+import { tipText } from "./mosses-model.js";
 import { inlineRename, renameState } from "./ui.js";
 
 // 2026-11-26 the MOSSES layout (mosses.js): the window's head and grip take its look (the MOSSES palette of common.js, 4 px corners),
@@ -135,7 +136,7 @@ export function terminalWindowHead() {
   const p = props() ?? {}, address = String(p.address ?? "");
   const T = look(), mz = isMosses();
   const button = (id, label, tip, fn) => mz ? cutIconButton(id, 30, 26, label, tip, () => fn()) : div().id(id).flex_none().w(mz ? 30 : 34).h(mz ? 26 : 32).flex().items_center().justify_center()
-    .rounded(6).when(mz, (el) => el.border(1).border_color("#00000000")).text_size(mz ? 14 : 16).text_color(mz ? T.muted : T.ink).cursor_pointer().tooltip(tip)
+    .rounded(6).when(mz, (el) => el.border(1).border_color("#00000000")).text_size(mz ? 14 : 16).text_color(mz ? T.muted : T.ink).cursor_pointer().tooltip(tipText(tip))
     .hover((s) => (mz ? s.bg(P.raised).border_color(P.blue + "88").text_color("#ffffff") : s.bg(T.hover))).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); fn(); }).child(label);
   // the head's actions are icons (2026-11-27: arrange, save the size, close; chat when on). Drawn (paths): a 2 x 2 grid, a window with a pin, a cross
@@ -148,7 +149,7 @@ export function terminalWindowHead() {
   const sep = () => div().flex_none().w(1).h(16).bg(tn("#8fb4d82e"));
   const bar = () => h_flex().id("terminal-window-head").relative().on_mouse_down("left", () => selectWindow(address)).size_full().px(mz ? 14 : 12).gap(6).items_center().bg(mz ? (isActive(address) ? WIN_HEAD_SEL : WIN_HEAD) : T.paper)
     .when(!mz, (el) => el.border_b(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).bottom(0).h(1).bg(RULE)));
-  if (isReport(address)) return outline(bar().gap(12).tooltip("제목 표시줄을 끌어 창 이동 · 더블클릭: 기본 크기·위치").on_click((e) => { if (e.click_count >= 2) openReportWindow(null, true); })
+  if (isReport(address)) return outline(bar().gap(12).tooltip(tipText("끌어서 창 옮기기", "더블클릭: 원래 크기와 자리")).on_click((e) => { if (e.click_count >= 2) openReportWindow(null, true); })
     .child(cutTag("REPORT", NEON, 22, undefined, isActive(address))).child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(600).text_color(mz ? tn("#f2f7fd") : T.ink).child(p.name))
     .child(button("terminal-close", mz ? icon("close") : "×", "창 닫기", closeReportWindow)), address, "top");
   const activity = (shared("hansol.activities") ?? {})[address] ?? {};
@@ -166,7 +167,7 @@ export function terminalWindowHead() {
   const cutPts = [[10, 0.5], [57.5, 0.5], [57.5, 16], [48, 25.5], [0.5, 25.5], [0.5, 10]], shape = (b, colour) => globalThis.window.paint_path(b.add_polygon(cutPts, true).build(), colour).absolute().left(0).top(0).w(58).h(26);
   const answer = (id, label, want, bg, line, ink) => div().id(id).relative().flex_none().w(58).h(26).flex().items_center().justify_center()
     .child(shape(PathBuilder.fill(), bg)).child(shape(PathBuilder.stroke(1), line))
-    .text_size(12).font_weight(700).text_color(ink).cursor_pointer().tooltip(want === "yes" ? "이 요청 승인" : "이 요청 거절")
+    .text_size(12).font_weight(700).text_color(ink).cursor_pointer().tooltip(tipText(want === "yes" ? "이 요청 승인" : "이 요청 거절"))
     .hover((s) => s.text_color("#ffffff")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
       cx.stop_propagation();
@@ -180,7 +181,7 @@ export function terminalWindowHead() {
       cx.notify();
     }).child(div().relative().child(label));
   return outline(bar()
-    .tooltip("제목 표시줄을 끌어 창 이동 · 더블클릭: 제목 변경")
+    .tooltip(tipText("끌어서 창 옮기기", "더블클릭: 제목 바꾸기"))
     .on_click((e, cx) => { if (e.click_count >= 2 && renaming?.address !== address) { renaming = { address, state: renameState(termTitle(address) || autoTitle) }; cx.notify(); } })
     .when(mz, (el) => { const tab = shared("hansol.mzUnits")?.[address]; // (MOSSES) the work first, then who and where: as the name plates on the floor
       const sc = state?.color ?? P.blue, sl = state?.label ?? "터미널";
@@ -201,13 +202,13 @@ export function terminalWindowHead() {
       mod: "hansol", kind: "window", key: `hansol-chat-${address}`, width: 640, height: 660,
       props: { role: "chat", id: `app:${address}`, address, name: p.name, source: "app" },
     }))))
-    .when(keyboardAt() === address, (el) => el.child(div().flex_none().tooltip("키보드 입력이 이 창으로 들어감").child(cutTag("입력 중", NEON, 22, undefined, true))))
-    .when(mz, (el) => el.child(sep())).child(button("terminal-arrange", mz ? icon("grid") : "▦", "열린 터미널 자동 정렬", arrangeTerminals))
-    .child(button("terminal-save-default", mz ? icon("save") : "▣", "현재 창 크기를 새 팝업의 기본 크기로 저장", () => {
+    .when(keyboardAt() === address, (el) => el.child(div().flex_none().tooltip(tipText("키보드 입력을 받는 창")).child(cutTag("입력 중", NEON, 22, undefined, true))))
+    .when(mz, (el) => el.child(sep())).child(button("terminal-arrange", mz ? icon("grid") : "▦", "열린 창 나란히 놓기", arrangeTerminals))
+    .child(button("terminal-save-default", mz ? icon("save") : "▣", "이 크기를 기본으로 저장\n새로 여는 창에 적용", () => {
       setShared("hansol.terminalDefaultSize", { width: p.width, height: p.height });
       notify({ title: "기본 창 크기 저장", body: `${p.width} × ${p.height}` });
     }))
-    .when(mz, (el) => el.child(sep())).child(button("terminal-close", mz ? icon("close") : "×", "창 닫기 (세션 유지)", () => {
+    .when(mz, (el) => el.child(sep())).child(button("terminal-close", mz ? icon("close") : "×", "창 닫기\n작업은 계속됨", () => {
       const all = { ...(shared("hansol.terminalWindows") ?? {}) };
       delete all[address]; setShared("hansol.terminalWindows", all); closeOverlay(p.overlay);
       if (shared("hansol.termSel")?.address === address) setShared("hansol.termSel", null);
@@ -230,7 +231,7 @@ export function terminalWindowGrip() {
     .when(!mz, (el) => el.border_t(1).border_color(T.line)).when(mz, (el) => el.child(div().absolute().left(0).right(0).top(0).h(1).bg(RULE)))
     .when(mz && !isReport(p.address), (el) => el.child(info()))
     .child(div().id("terminal-resize").relative().w(mz ? 26 : 36).h_full().cursor_nwse_resize().text_color(T.muted).text_size(11)
-      .tooltip("오른쪽 아래 모서리를 끌어 크기 조절").flex().items_center().justify_center().child(mz ? lines() : "◢")
+      .tooltip(tipText("끌어서 크기 조절")).flex().items_center().justify_center().child(mz ? lines() : "◢")
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
         const vp = globalThis.window?.viewport_size?.();

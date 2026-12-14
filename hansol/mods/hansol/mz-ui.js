@@ -5,7 +5,7 @@
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared } from "herdr";
-import { themeFor, toneOf, cacheGet } from "./mosses-model.js";
+import { themeFor, toneOf, cacheGet, tipText } from "./mosses-model.js";
 
 export const R_OUT = 10, R_IN = 6;
 // A window: its body (the terminal's background too: layouts/hansol.json colors.background) is the panels' colour, its head and foot a step above;
@@ -113,7 +113,7 @@ export const cutTag = (text, colour, h = 17, font = KO, strong = false) => {
     .child(div().absolute().left(0).top(0).w(w).h(h).flex().items_center().justify_center().whitespace_nowrap().text_size(size).font_family(font).font_weight(600).text_color(colour).child(t));
 };
 // An icon button (w x h, corners cut): bare at rest, the neon line and fill under the pointer (always when on). Stops the press (a window's head drags otherwise).
-export const cutIconButton = (id, w, h, content, tip, press, on = false) => div().id(id).relative().flex_none().w(w).h(h).cursor_pointer().when(!!tip, (e) => e.tooltip(tip))
+export const cutIconButton = (id, w, h, content, tip, press, on = false) => div().id(id).relative().flex_none().w(w).h(h).cursor_pointer().when(!!tip, (e) => e.tooltip(tipText(tip)))
   .child(div().absolute().left(0).top(0).w(w).h(h).flex().items_center().justify_center().child(content))
   .child(div().absolute().left(0).top(0).w(w).h(h).opacity(on ? 1 : 0).hover((s) => s.opacity(1)).child(cutPlate(w, h, 7, NEON_FILL, NEON + "aa"))) // on top: shown under the pointer
   .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); press(cx); });

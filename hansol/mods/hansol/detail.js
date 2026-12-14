@@ -8,6 +8,7 @@ import { RAD, P, dot, ago, STATE, platform, platformIcon, stateOf, fmtMem, block
 import { commanderInfo, unwrapHcScreen } from "./life.js";
 import { isWorker, teamFixPlan, teamSpaceState } from "./actions.js";
 import { iconBtn, tabs, menuList, inlineRename, renameState } from "./ui.js";
+import { tipText, tipFull } from "./mosses-model.js";
 import { fitChips, headBodyH, foldScreenHead, RIGHT_HEAD, UI, NAME_EM, clipName } from "./ui-rules.js";
 import { tidyCut } from "./ui-rules.js";
 import { approvalPlan, answerOnce, stripApprovalDialog, REASON_TEXT, liveState, seenNext, askInRecord, clampAsk, dropWhatTip, inboxWhat } from "./approve.js";
@@ -94,13 +95,13 @@ export class DetailPart {
       // ★101-4 the pencil (rename) and the trash (end this session, asked first) stand where the "⋯" was
       // ★105 (codex_3, decision 2): "終える" is a red-framed button with a label (the trash icon + text); the confirm dialog stays (askEnd)
       .when(!renaming && canRename, (e) => e.child(iconBtn("rename-btn", "pencil", (cx) => { this.startRename(a); cx.notify(); }, { size: BTN, isize: BICON }))
-        .child(h_flex().id("end-btn").tooltip("터미널 세션을 종료합니다. 확인 후 진행하며 작업 중인 내용은 중단되고 되돌릴 수 없습니다").flex_none().h(BTN).px(10).gap(6).items_center().rounded(RAD(8)).border(1).border_color(END_BORDER).bg(P.paper).cursor_pointer() // 22nd N3: a pale frame (the red text and icon stay: it is the dangerous one), and a gap before the fold / close buttons
+        .child(h_flex().id("end-btn").tooltip(tipText("터미널 종료 · 작업 중단", "확인 후 진행, 되돌릴 수 없음")).flex_none().h(BTN).px(10).gap(6).items_center().rounded(RAD(8)).border(1).border_color(END_BORDER).bg(P.paper).cursor_pointer() // 22nd N3: a pale frame (the red text and icon stay: it is the dangerous one), and a gap before the fold / close buttons
           .hover((s) => s.bg("#472c36")).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); this.askEnd(a, list); })
           .child(icon("trash", 16, "#d6455d")).child(div().text_size(14).font_weight(700).text_color("#d6455d").child("종료")))
         .child(div().id("end-gap").flex_none().w(END_GAP)))
-      .child(iconBtn("fold-btn", "right", () => slide.collapse?.(true), { size: BTN, isize: BICON, tip: "창 접기: 오른쪽으로 접습니다. 에이전트는 계속 실행됩니다" })) // 26th S4: slide.collapse only sets hansol.rcollapse (the window's width); nothing is sent to the agent
+      .child(iconBtn("fold-btn", "right", () => slide.collapse?.(true), { size: BTN, isize: BICON, tip: "창 접기\n작업은 계속됨" })) // 26th S4: slide.collapse only sets hansol.rcollapse (the window's width); nothing is sent to the agent
       //// ★103-4 fold to the right edge (the arrow points where it goes); 13th D5: tooltip
-      .child(iconBtn("close-btn", "x", (cx) => slide.close(cx), { size: BTN, isize: BICON, tip: "창 닫기: 창만 닫으며 에이전트는 계속 실행됩니다" })); // 26th S4: slide.close only asks the App to close the window (hansol.close); 「終える」 is the one that ends the session
+      .child(iconBtn("close-btn", "x", (cx) => slide.close(cx), { size: BTN, isize: BICON, tip: "창 닫기\n작업은 계속됨" })); // 26th S4: slide.close only asks the App to close the window (hansol.close); 「終える」 is the one that ends the session
     // ★103 (width): the chips are planned by pixels on the real width (fitChips): the state chip stays whole, the others are cut with "…" or left out when they do not fit
     // 19th K6 (codex_3): one row = state + model (the program's name, the folder and the memory go to the tooltips of these two); the leader's mark says only "リーダー" (the head count is its tooltip).
     // 26th M2: the leader's name in the mark is cut at about 12 letters (tidy: no symbol / half word before "…", as L4); the whole name is its tooltip.
@@ -118,12 +119,12 @@ export class DetailPart {
     const txt = (k) => plan.find((c) => c.key === k)?.text;
     const chips = h_flex().flex_none().h(RIGHT_HEAD.chips).gap(6).items_center().overflow_hidden()
       // ★106 V7: the state chip is a label, not a button: a pale wash of its colour and no frame (the framed ones are the pressable ones: parent), and no hand cursor
-      .child(pill(dot(st.color, 9), div().text_color(st.color).font_weight(700).child(txt("st") ?? stText)).bg(st.wash ?? P.white).id("head-state").tooltip(info))
-      .when(stopOn, (e) => e.child(iconBtn("stop-btn", "stop", () => this.askStop(a), { size: BTN, isize: BICON, red: true, tip: "중지: 확인 후 작업을 중단합니다" }))) // 37th 35-C5: the label-less red square says what it does (askStop = a confirm dialog first)
+      .child(pill(dot(st.color, 9), div().text_color(st.color).font_weight(700).child(txt("st") ?? stText)).bg(st.wash ?? P.white).id("head-state").tooltip(tipFull(info)))
+      .when(stopOn, (e) => e.child(iconBtn("stop-btn", "stop", () => this.askStop(a), { size: BTN, isize: BICON, red: true, tip: "작업 중단\n확인 후 진행" }))) // 37th 35-C5: the label-less red square says what it does (askStop = a confirm dialog first)
       // ★106 (remaining gap 7) / 19th K6: the program's icon and the model in ONE frame ("Sonnet", no ▾: it cannot be chosen here); the program's name is the tooltip
-      .when(txt("model") != null, (e) => e.child(pill(platformIcon(a, 15), div().child(txt("model"))).border(1).border_color(P.line).bg(P.white).id("head-model").tooltip(plat.name)))
-      .when(!!ci.parent && txt("parent") != null, (e) => e.child(pressPill(iconBtnless("link"), div().child(txt("parent"))).id("kin-parent").tooltip(`리더: ${parentFull}`).cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); slide.select(ci.parent, cx); })))
-      .when(!!kidsText && txt("kids") != null, (e) => e.child(pill(div().text_color("#d4a017").font_weight(700).child(txt("kids"))).id("head-leader").tooltip(`작업자 ${ci.kids}명`)));
+      .when(txt("model") != null, (e) => e.child(pill(platformIcon(a, 15), div().child(txt("model"))).border(1).border_color(P.line).bg(P.white).id("head-model").tooltip(tipText(plat.name))))
+      .when(!!ci.parent && txt("parent") != null, (e) => e.child(pressPill(iconBtnless("link"), div().child(txt("parent"))).id("kin-parent").tooltip(tipFull(`리더: ${parentFull}`)).cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); slide.select(ci.parent, cx); })))
+      .when(!!kidsText && txt("kids") != null, (e) => e.child(pill(div().text_color("#d4a017").font_weight(700).child(txt("kids"))).id("head-leader").tooltip(tipText(`작업자 ${ci.kids}명`))));
     // ★107 W2: the head is a box of a fixed height (headBodyH) that holds its content (headContentH), so the tabs under it keep their 36px and the blue line is not clipped.
     // A failure (★104 U12: gone after 8 s or with ×) takes the info line's place instead of adding a row.
     const err = this.opError?.id === a.id && !(this.opError.at && Date.now() - this.opError.at > 8000);
@@ -362,7 +363,7 @@ export class DetailPart {
         .when(showHead && open, (e) => e.child(mono(f.head)))
         .when(sf.hidden > 0, (e) => e.child(h_flex().id("chat-older").flex_none().h(UI.hit).px(12).gap(6).items_center().rounded(RAD(8)).bg(P.hover).cursor_pointer().hover((s) => s.bg(P.press)) // 25th R1: the screen copy shows its newest lines (a press goes back one more screen)
           .on_click((_e, cx) => { cx.stop_propagation(); this.convBackMore(a?.id ?? p.id); cx.notify(); })
-          .tooltip(`이전 대화 보기 (위에 ${sf.hidden}줄)`)
+          .tooltip(tipText(`이전 대화 ${sf.hidden}줄 더 있음`))
           .child(div().text_size(14).font_weight(700).text_color(P.muted).child("↑ 이전 대화 보기"))))
         .when(!sd.cut || String(f.n > 0 ? f.rest : sd.text).trim() !== "", (e) => e.children(allBlocks.flatMap((blk, i) => blk.pending ? [] : [blk.kind === "tool" // 22nd N7: a tool record (Searched… / Write(…) and its ⎿ lines) in a pale thin frame, apart from what was said
           ? div().id(`screen-tool-${i}`).w_full().px(8).py(1).rounded(RAD(6)).border(1).border_color(TOOL.border).bg(TOOL.bg).text_size(16).text_color(P.muted).font_family(settings().font_family ?? "Consolas").tooltip(String(blk.text).trim()).child(toolMark(blk.text) ? h_flex().id(`screen-tool-row-${i}`).gap(6).child(div().id(`screen-tool-mark-${i}`).flex_none().text_size(16).font_weight(700).text_color(toolMark(blk.text) === "ok" ? STATE.done.color : "#d6455d").child(toolMark(blk.text) === "ok" ? "✓" : "✕")).child(div().min_w(0).child(toolLabel(blk.text))) : toolLabel(blk.text)) // 34th 33-A7: a small ✓ (created / edited) or ✕ (rejected) in front // 31st 30-X5: a known search / read record reads in Japanese (the original is the tooltip)
