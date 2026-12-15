@@ -18,7 +18,7 @@ export function orderPlan(units, picks, flagId, text, title, told, no) {
   const to = flag ? [flag] : fleet.filter((a) => picks?.has(a.id));
   if (!to.length) return { sends: [], held: [], error: "대상을 고르세요" };
   const crew = flag ? fleet.filter((a) => picks?.has(a.id) && a.id !== flag.id) : [];
-  const body = flag ? followUp(crew, order, told, no) : order; // the flagship has its role apart (flagship-role.md)
+  const body = flag ? followUp(crew, order, told, no) : order; // (its role is not in it: flagship-role.md)
   return { sends: to.filter((a) => a.status !== "blocked").map((a) => ({ id: a.id, address: a.address, text: body })), held: to.filter((a) => a.status === "blocked"), error: null, crew: crew.map((a) => a.address), body };
 }
 
@@ -81,7 +81,7 @@ export async function clearFlag(io, address, waitMs = 30000, stepMs = 1000) {
   return `기함이 ${Math.round(waitMs / 1000)}초 안에 입력을 받을 수 있게 되지 않음`;
 }
 
-/** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (a system prompt given at launch, and only then, #46).
+/** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (a system prompt given at launch, #46; after a /clear mosses.js mzOrderAnew puts it behind this, #54).
  *  home: { space, folder } of the flagship's space, filled by the carrier (the flagship does not guess them). */
 export function briefing(flag, fleet, order, title, home, no) {
   const crew = (fleet ?? []).filter((a) => a.id !== flag.id);

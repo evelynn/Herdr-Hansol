@@ -112,7 +112,7 @@ test("review 3: a reload right after the join, and two floors at once, send noth
 
 test("review 4: an order waiting for the start, and one after a /clear, know their session; another one, or none known, is not sent to again", async () => {
   await on({ send: () => GONE }, async (w) => { await launching(w, "첫째", "둘째"); show(w, "working"); await w.later(15); assert.equal(w.rec(2).sent.sid, "S1"); w.st.see = { sid: "another" }; w.st.send = () => null; await w.later(200); assert.deepEqual(heads(w), [[2]]); assert.equal(w.rec(2).sent.st, "failed"); });
-  await on({ send: () => GONE }, async (w) => { w.part.mzOrder(w.system("Alpha"), new Set(), w.system("Alpha").units.find((a) => a.id === ID), w.cx, null, "초기화 뒤", true); await w.later(10); assert.equal(w.rec().sent.sid, "S1", "the session after the /clear, not the list's older one"); assert.equal(w.st.looks.length, 1); });
+  await on({ send: () => GONE }, async (w) => { w.part.mzOrder(w.system("Alpha"), new Set(), w.system("Alpha").units.find((a) => a.id === ID), w.cx, null, "초기화 뒤", { fresh: true }); await w.later(10); assert.equal(w.rec().sent.sid, "S1", "the session after the /clear, not the list's older one"); assert.equal(w.st.looks.length, 1); });
   await on({ send: () => GONE, see: { sid: null, known: false } }, async (w) => { w.list[0].session_id = null; w.order("일"); await w.later(10); assert.equal(w.SENDS.length, 1, "its first send goes"); w.st.see = {}; w.st.send = () => null; await w.later(300); assert.equal(w.SENDS.length, 1); assert.equal(sentMark(w.rec()).text, "전달 실패(확인 필요)"); });
 });
 
@@ -135,8 +135,40 @@ test("review 10: a first send that had to wait looks at the session first; one g
 });
 
 test("review 11: the /clear before an order sent after it is its own, also written late; another session later is not", async () => {
-  const fresh = (w) => w.part.mzOrder(w.system("Alpha"), new Set(), w.system("Alpha").units.find((a) => a.id === ID), w.cx, null, "초기화 뒤", true);
+  const fresh = (w) => w.part.mzOrder(w.system("Alpha"), new Set(), w.system("Alpha").units.find((a) => a.id === ID), w.cx, null, "초기화 뒤", { fresh: true });
   await on({ see: { cleared: true, sid: "S2" } }, async (w) => { fresh(w); await w.later(10); assert.equal(w.SENDS.length, 1); assert.equal(w.rec().sent.st, "ok"); });
   await on({ send: () => GONE, see: { cleared: true, sid: "S2" } }, async (w) => { fresh(w); await w.later(5); w.st.send = () => null; await w.later(100); assert.equal(w.SENDS.length, 2, "lost: once more"); assert.equal(w.rec().sent.st, "ok"); });
   await on({ send: () => GONE, see: { cleared: true, sid: "S2" } }, async (w) => { fresh(w); await w.later(5); w.st.see = { cleared: true, sid: "S3" }; w.st.send = () => null; await w.later(100); assert.equal(w.SENDS.length, 1); assert.equal(w.rec().sent.st, "failed"); });
 });
+
+// 2026-12-16 (기함 지령 #54, user): "기함 초기화시 초기화 전달후 오케스트레이션 다시 전달해야함".
+const ROLE = "/app/mods/hansol/flagship-role.md", withRole = (w) => { w.FILES.set(ROLE, "# 기함 역할\n나눠 맡김\n"); }, session = (w, id, sid) => { w.list.find((a) => a.id === id).session_id = sid; }, texts = (w) => w.SENDS.map((s) => s[1]);
+const ANEW = (n, t) => new RegExp(`^\\[기함 지령 #${n}\\] ${t} ⏎ 행성계: Alpha ⏎ 증원.* ⏎ 승무원 \\(.*Alpha2 · Alpha 2.*Alpha3 · Alpha 3.* ⏎ # 기함 역할 ⏎ 나눠 맡김$`);
+
+test("#54: the person's own /clear (another session than the last order's): the next order has the crew and the role again, the one after it neither", () => on({}, async (w) => {
+  withRole(w); w.order("하나"); await w.later(10); w.order("둘"); await w.later(10); assert.equal(texts(w)[1], "[기함 지령 #2] 둘", "an ordinary later order: the text alone");
+  session(w, ID, "S2"); w.st.see = { sid: "S2" }; w.order("셋"); await w.later(10); assert.match(texts(w)[2], ANEW(3, "셋")); w.order("넷"); await w.later(10); assert.equal(texts(w)[3], "[기함 지령 #4] 넷"); assert.equal(w.SENDS.length, 4);
+}));
+
+test("#54: no session known now, none known before, or another flagship's: the order alone", async () => {
+  for (const change of [(w) => session(w, ID, null), (w) => { w.put((o) => ({ sent: { ...o.sent, sid: null } })); session(w, ID, "S2"); }, (w) => { session(w, "app:Alpha2", "S2"); w.setFlag(w.system("Alpha"), "app:Alpha2"); }]) await on({}, async (w) => {
+    withRole(w); w.order("하나"); await w.later(10); change(w); w.st.see = { sid: w.list[0].session_id }; w.order("둘"); await w.later(10); assert.equal(w.SENDS.length, 2); assert.ok(texts(w)[1].startsWith("[기함 지령 #2] 둘")); assert.ok(!/기함 역할|행성계/.test(texts(w)[1]), String(change)); });
+});
+
+test("#54: a flagship whose only order came with its launch is known by the session it joined with", () => on({}, async (w) => {
+  withRole(w); await launching(w, "첫째"); const a = show(w, "working"); a.session_id = "L1"; await w.later(10); assert.equal(w.rec(1).sent.sid, "L1"); a.session_id = "L2"; w.st.see = { sid: "L2" }; w.order("둘째"); await w.later(10); assert.ok(texts(w)[0].endsWith(" ⏎ # 기함 역할 ⏎ 나눠 맡김"));
+}));
+
+test("#54: its session is not in the list yet when it joins (2026-12-16 real run): kept as soon as it is, not from an old order", async () => {
+  await on({}, async (w) => { withRole(w); await launching(w, "첫째"); const a = show(w, "working"); await w.later(10); assert.equal(w.rec(1).sent.st, "ok"); a.session_id = "L1"; await w.later(10); assert.equal(w.rec(1).sent.sid, "L1"); a.session_id = "L2"; w.st.see = { sid: "L2" }; await w.later(10); w.order("둘째"); await w.later(10); assert.match(texts(w)[0], / ⏎ # 기함 역할 ⏎ 나눠 맡김$/); });
+  await on({}, async (w) => { withRole(w); w.order("하나"); await w.later(10); w.put((o) => ({ at: o.at - 3600000, sent: { ...o.sent, sid: null } })); await w.later(20); assert.equal(w.rec(1).sent.sid, null); });
+});
+
+test("#54: sent again, or only after an approval, it is the same text with the role", async () => {
+  await on({}, async (w) => { withRole(w); w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2" }; w.st.send = () => GONE; w.order("둘"); await w.later(5); w.st.send = () => null; await w.later(100); assert.equal(w.SENDS.length, 3); assert.match(texts(w)[1], ANEW(2, "둘")); assert.equal(texts(w)[2], texts(w)[1]); });
+  await on({}, async (w) => { withRole(w); w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2", state: "blocked" }; w.list[0].status = "blocked"; w.order("둘"); await w.later(20); assert.equal(w.SENDS.length, 1); w.list[0].status = "idle"; w.st.see = { sid: "S2" }; await w.later(30); assert.equal(w.SENDS.length, 2); assert.match(texts(w)[1], ANEW(2, "둘")); });
+});
+
+test("#54: the role file not read: the order goes all the same, the log says so", () => on({}, async (w) => {
+  w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2" }; w.order("둘"); await w.later(10); assert.match(texts(w)[1], /^\[기함 지령 #2\] 둘 ⏎ 행성계: Alpha/); assert.ok(!texts(w)[1].includes("기함 역할")); assert.ok(w.log().some((t) => t.startsWith("역할 파일을 읽지 못함")));
+}));

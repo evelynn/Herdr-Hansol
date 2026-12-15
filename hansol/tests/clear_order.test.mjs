@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { clearFlag } from "../mods/hansol/mz-command.js";
 import { world } from "./mosses-load.mjs";
 
-// 2026-12-15 (기함 지령 #35): 초기화 후 보내기 in the MAIN window. The flagship's /clear (keys), a wait till it takes input, then the order with its crew again; its role only to one that did not get it at its launch.
+// 2026-12-15 (기함 지령 #35): 초기화 후 보내기 in the MAIN window. The flagship's /clear (keys), a wait till it takes input, then the order with its crew again; its role again after them (#54).
 const live = (state) => ({ code: 0, stdout: JSON.stringify({ state: "live", status: { state } }) });
 
 test("clearFlag: /clear typed as keys, then hc get till it is idle or done; a failed send or a timeout says why", async () => {
@@ -23,11 +23,11 @@ async function drawer(answer) {
   return { w, box, press, err: () => w.part.mzCmdErr?.text ?? null, hcs: () => w.HC.calls.map((a) => a.slice(0, 2).join(" ")) };
 }
 
-test("the button: /clear, then the order with the whole crew (TOLD anew), no role (a system prompt), the box emptied, the log line", async () => {
+test("the button: /clear, then the order with the whole crew (TOLD anew), then its role once (#54), the box emptied, the log line", async () => {
   const { w, box, press, hcs } = await drawer((a) => (a[0] === "get" ? live("idle") : null)); try {
     await press(); const sends = w.SENDS.filter((s) => s[0] === "Alpha2");
     assert.deepEqual(hcs().filter((c) => !c.startsWith("get")), ["keys Alpha2", "send Alpha2"], "/clear first, then the order");
-    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes("행성계: Alpha"), "as a first order"); assert.ok(!text.includes("# 기함 역할"));
+    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes("행성계: Alpha"), "as a first order"); assert.ok(text.endsWith(" ⏎ # 기함 역할")); assert.equal(text.split("# 기함 역할").length, 2);
     assert.ok(text.includes("Alpha1 · Alpha 1") && text.includes("Alpha3 · Alpha 3"), "the crew list again");    assert.equal(box.v, ""); assert.ok(w.log().includes("기함 초기화 · Alpha 2"));
   } finally { w.end(); }
 });

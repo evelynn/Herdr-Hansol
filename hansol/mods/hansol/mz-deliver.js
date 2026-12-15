@@ -44,8 +44,10 @@ async function sendOne(v, key, o, more) {
 /** The flagship a launched at `since` is here: its first order came as an argument; the ones waiting for it (a first one too long for that, those given since) are sent in their turn. */
 export function joined(key, a, since) {
   const mine = (st) => listOf(key).filter((o) => o.sent?.st === st && o.at >= since && !ended(o)).map((o) => o.n);
-  patch(key, mine("launch"), OK); patch(key, mine("queued"), { st: "wait", to: a.address, id: a.id });
+  patch(key, mine("launch"), { ...OK, id: a.id, sid: a.session_id ?? null }); patch(key, mine("queued"), { st: "wait", to: a.address, id: a.id });
 }
+/** Is the flagship a in another session than that of the last order that reached it (a /clear by the person, claude started again)? Not known: no. A /compact keeps the session. */
+export const otherSession = (key, a) => { const last = listOf(key).filter((o) => o.sent?.st === "ok" && o.sent.id === a.id && o.sent.sid).at(-1); return !!last && !!a.session_id && a.session_id !== last.sent.sid; };
 /** The flagship launched at `since` never showed: its orders are lost. */
 export function launchLost(v, key, since) {
   const nos = listOf(key).filter((o) => ["queued", "launch"].includes(o.sent?.st) && o.at >= since && !ended(o)).map((o) => o.n);
@@ -94,5 +96,11 @@ async function step(v, key, o) {
   return sendOne(v, key, cur, d.send);
 }
 
+/** The session of an order that arrived before it was known (a launched flagship joins a moment before its session is listed): what otherSession compares with. Only a new order's: an old one may have met another. */
+function learnSession(v) {
+  for (const [key, list] of Object.entries(shared(ORDERS) ?? {})) for (const o of list ?? []) if (o.sent?.st === "ok" && o.sent.id && !o.sent.sid && Date.now() - o.at < 2 * LAUNCH_MS) {
+    const sid = v.items().find((a) => a.id === o.sent.id)?.session_id; if (sid) patch(key, [o.n], { sid }); }
+}
+
 /** The pending orders, each when its time has come. */
-export const deliverTick = (v) => Promise.all(Object.entries(shared(ORDERS) ?? {}).flatMap(([key, list]) => (list ?? []).filter((o) => o.sent && !["ok", "failed"].includes(o.sent.st) && !(BUSY.get(o.n)?.until > Date.now())).map((o) => step(v, key, o))));
+export const deliverTick = (v) => (learnSession(v), Promise.all(Object.entries(shared(ORDERS) ?? {}).flatMap(([key, list]) => (list ?? []).filter((o) => o.sent && !["ok", "failed"].includes(o.sent.st) && !(BUSY.get(o.n)?.until > Date.now())).map((o) => step(v, key, o)))));
