@@ -6,7 +6,7 @@ import { world } from "./mosses-load.mjs";
 const launch = (w, text = "첫 지령") => { w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, text); return w.RUNS.filter(([c]) => c === "tab.new").at(-1)[1].name; };
 const argv = (w) => w.RUNS.filter(([c]) => c === "tab.new").at(-1)[1].argv, ROLE = "/app/mods/hansol/flagship-role.md";
 
-// 2026-12-15 (#39) orders #36 and #38 were lost: hc send to a claude still starting is dropped without an error. The terminal here does the same: it reports idle early and takes a send only once it works.
+// 2026-12-15 (#39) orders #36 and #38 were lost while their claude started (why: the next test). The terminal here reports idle early and takes a send only once it works.
 test("a starting claude that drops every hc send still gets the first order, and the ones given while it started", async () => {
   const w = await world(); try {
     const got = []; let a = null; w.HC.on = (x) => { if (x[0] === "send" && x[1] === "tNew" && a.status !== "idle") got.push(x[2]); return null; };
@@ -15,6 +15,18 @@ test("a starting claude that drops every hc send still gets the first order, and
     a.status = "working"; await w.run(3);
     const all = got.join("\n"); for (const t of ["[기함 지령 #1] 첫 지령", "다음 지령"]) assert.equal(all.split(t).length, 2, t + " came, once"); assert.equal(w.SHARED.get("hansol.mzFlag")["app:Alpha"], "app:new");
   } finally { w.end(); }
+});
+
+// 2026-12-16 (#44) the cause of the lost orders: hc send types the text only at the end of its wait (a draft in the box: up to 60 s after the last key, 58.5 s measured; a claude just started: 34.4 s measured), and the App's hc() is stopped at 30 s.
+test("an order held 58.5 s by a draft in the flagship's box still goes, once, and so does one sent at the join", async () => {
+  const w = await world(); try {
+    w.HC.hold = 58500; w.setFlag(w.system("Alpha"), "app:Alpha1"); w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, "붙들린 지령"); await w.run(2);
+    assert.equal(w.SENDS.length, 1, "lost: " + w.log().join(" | ")); assert.equal(w.SENDS[0][0], "Alpha1"); assert.ok(w.SENDS[0][1].startsWith("[기함 지령 #1] 붙들린 지령")); assert.ok(!w.log().some((t) => t.startsWith("지령 실패")));
+  } finally { w.end(); }
+  const u = await world(); try {
+    u.HC.hold = 58500; const name = launch(u); u.part.mzOrderFleet(u.system("Alpha"), u.cx, null, "둘째"); u.list.push({ ...u.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }); await u.run(5);
+    assert.deepEqual(u.SENDS, [["tNew", "[기함 지령 #2] 둘째"]]);
+  } finally { u.end(); }
 });
 
 test("the launch: its role file, no edit tools, the order last on one line; one over 8,000 characters goes by hc send once it is ready", async () => {
@@ -54,7 +66,7 @@ test("a launched flagship is its system's ship from the first sight: one flight,
     Object.assign(a, { address: "tNew", status: "idle" });
     const ready = await w.run(5, (r) => { never(r); assert.deepEqual([r.ships[0].at, r.ships[0].x, r.ships[0].y, r.ships[0].ship], [ship.at, ship.x, ship.y, ship.ship], "ready: no second flight"); });
     assert.equal(ready.ships.length, 1); assert.equal(w.SHARED.get("hansol.mzFlag")["app:Alpha"], id);
-    assert.equal(w.SENDS.length, 0, "its order went with the launch"); assert.equal(w.SHARED.get("hansol.mzRole")[id], "launch"); assert.equal((w.SCENE.recalls ?? []).length, 0);
+    assert.equal(w.SENDS.length, 0, "its order went with the launch"); assert.equal((w.SCENE.recalls ?? []).length, 0);
   } finally { w.end(); }
 });
 
@@ -116,10 +128,10 @@ test("orders are numbered, and one its flagship labels done leaves the open ones
   } finally { w.end(); }
 });
 
-test("a flagship without its role (launched before this, or a satellite made one by hand) gets it with its next order, once", async () => {
+test("an order to a flagship not launched as one (a satellite made one by hand) is the order alone with its crew's change, never the role (#46)", async () => {
   const w = await world(); try {
-    w.FILES.set(ROLE, "# 기함 역할\n나눠 맡김"); w.SHARED.set("hansol.mzFlag", { "app:Alpha": "app:Alpha1" }); w.SHARED.set("hansol.mzTold", { "app:Alpha1": ["Alpha2", "Alpha3"] }); w.SHARED.set("hansol.mzOrders", { "app:Alpha": [{ at: 1, text: "옛 지령", flag: "Alpha 1" }] });
+    w.FILES.set(ROLE, "# 기함 역할\n나눠 맡김"); w.SHARED.set("hansol.mzFlag", { "app:Alpha": "app:Alpha1" }); w.SHARED.set("hansol.mzTold", { "app:Alpha1": ["Alpha2"] }); w.SHARED.set("hansol.mzOrders", { "app:Alpha": [{ at: 1, text: "옛 지령", flag: "Alpha 1" }] });
     for (const t of ["하나", "둘"]) { w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, t); await w.run(1); }
-    assert.match(w.SENDS[0][1], /^\[기함 지령 #1\] 하나 ⏎ 행성계: Alpha ⏎ 증원.*- Alpha2 · .* ⏎ # 기함 역할 ⏎ 나눠 맡김$/); assert.equal(w.SENDS[1][1], "[기함 지령 #2] 둘"); assert.deepEqual(w.SHARED.get("hansol.mzOrders")["app:Alpha"].map((o) => o.n ?? null), [null, 1, 2]);
+    assert.deepEqual(w.SENDS.map((s) => s[1]), ["[기함 지령 #1] 하나 ⏎ 승무원 추가: Alpha3 · Alpha 3", "[기함 지령 #2] 둘"]); assert.deepEqual(w.SHARED.get("hansol.mzOrders")["app:Alpha"].map((o) => o.n ?? null), [null, 1, 2]);
   } finally { w.end(); }
 });

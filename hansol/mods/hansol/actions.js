@@ -128,7 +128,8 @@ export function launchPlan(form, spaceList = []) {
 
 // Runs the plan with the given caller. `run` may be sync or async; a failure is returned, never thrown.
 // `hc` (the App's hc(args) -> { code, stdout, stderr }) runs the free ones; a failure (an exit code) is returned with its words.
-export async function launchAgent(run, form, spaceList, hc = null, write = null) {
+// `send` (address, text) takes the first words of one that has no argument for them; not waited for (hc send can hold them a minute).
+export async function launchAgent(run, form, spaceList, hc = null, write = null, send = null) {
   const plan = launchPlan(form, spaceList);
   if (!plan.ok) return plan;
   try {
@@ -138,7 +139,7 @@ export async function launchAgent(run, form, spaceList, hc = null, write = null)
       if (!hc) return { ok: false, error: "hc를 사용할 수 없습니다", calls: plan.calls };
       const r = await hc(c.hc);
       if (r?.code) return { ok: false, error: String(r.stderr || r.stdout || `hc run: ${r.code}`).slice(0, 200), calls: plan.calls };
-      if (c.sendTask) { let addr = null; try { addr = JSON.parse(String(r?.stdout ?? "").trim().split(/\r?\n/).pop()).address; } catch {} if (addr) await hc(["send", addr, c.sendTask]); }
+      if (c.sendTask) { let addr = null; try { addr = JSON.parse(String(r?.stdout ?? "").trim().split(/\r?\n/).pop()).address; } catch {} if (addr) send?.(addr, c.sendTask); }
     }
   } catch (e) { return { ok: false, error: String(e), calls: plan.calls }; }
   return plan;
@@ -503,7 +504,7 @@ export function teamFixPlan(a, list = [], spaceList = []) {
 export const SWEEP_GRACE_MS = 20000;
 export const sweepKey = (a) => (String(a?.space ?? "").trim() ? `${a.address}@back` : String(a?.address));
 // ★103-5c a terminal that finished between the list and the hc call: hc label answers kind "not_found" / `no terminal "t12p"`.
-// It is not a fault (nothing to move any more), so the caller does not write it to error.txt.
+// It is not a fault (nothing to move any more), so the caller does not write it to ui-errors.jsonl.
 export const goneError = (e) => /not_found|no terminal|no such terminal/i.test(String(e?.error ?? e?.message ?? e ?? ""));
 export function sweepDest(a, list = []) {
   const par = a?.parent_id ? (list ?? []).find((x) => x?.id === a.parent_id) : null, ps = String(par?.space ?? "").trim();

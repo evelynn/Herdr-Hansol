@@ -17,6 +17,7 @@ import { OfficePart, GUILD, MOSSES } from "./office.js";
 import { isMz, appear, tn, mzTheme } from "./mz-ui.js";
 import { THEMES, themeFor, toneOf, tipText } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
+import { flushUi, watchDraw } from "./ui-log.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
 import { RegionPart } from "./region.js";
@@ -63,6 +64,7 @@ class AgentHud extends View {
     if (role === "git-graph") return this.initGit(cx); // 2026-11-21 the Git window (git-tree.js)
     if (role === "git-resize") return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
+    if (role === "band") cx.timer.every(5000, () => flushUi()); // (one copy writes for all of them)
     if (role !== "band") cx.timer.every(30000, (cx) => cx.notify());
     if (role === "office") this.mzStartTimer(cx); // 2026-11-26 the MOSSES layout's clock (mosses.js): from init, so it runs whether or not a draw happens
     // "hansol.chat-next" (keys.json or herdr-app do): the conversation of whoever needs you first.
@@ -251,7 +253,8 @@ class AgentHud extends View {
                model: a.model_label, color: a.color } });
   }
 
-  render(cx) {
+  render(cx) { return watchDraw(this, props()?.role ?? "board", () => this.drawRole(cx)); } // 2026-12-16 (#47) a draw the App stops, or an error in it, is written to ui-errors.jsonl (ui-log.js)
+  drawRole(cx) {
     mzTheme(); // (2026-12-10 the MOSSES colours of the chosen theme, before anything is drawn)
     const role = props()?.role ?? "board";
     if (role === "terminal-window-head") return terminalWindowHead();

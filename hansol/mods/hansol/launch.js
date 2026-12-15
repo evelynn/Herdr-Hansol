@@ -4,7 +4,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, closeOverlay, exec, hc, notify, openOverlay, props, readTextFile, run, setShared, shared, spaces, writeTextFile } from "herdr";
-import { RAD, P } from "./common.js";
+import { RAD, P, sendText } from "./common.js";
+import { sendFailed } from "./mz-command.js";
 import { icon } from "./icons.js";
 import { AGENT_KINDS, FREE_NAME, FREE_SPACE, NEW_SPACE, cleanChoice, cleanDefaults, defaultSpace, effortsFor, launchAgent, normalizeOptions } from "./actions.js";
 
@@ -185,7 +186,8 @@ export class LaunchPart {
       f.busy = true; cx.notify();
       if (f.space === NEW_SPACE && !term) setShared("hansol.newroom", { before: list.map((s) => s.id), at: Date.now() }); // ★85-2: the office names this room after its first agent's title
       cx.spawn(async (cx) => {
-        const r = await launchAgent(run, form, list, hc, writeTextFile);
+        const send = (to, text) => cx.spawn(async () => { let why; try { why = sendFailed(await sendText(to, text)); } catch (e) { why = String(e?.message ?? e); } if (why) notify({ title: "첫 지시 전송 실패", body: why.slice(0, 200), level: "error" }); }, { owner: null }); // (owner null: this window closes before it ends)
+        const r = await launchAgent(run, form, list, hc, writeTextFile, send);
         f.busy = false;
         if (r.ok) { // the last choice is the next default (★107: per provider; a shell is not remembered as the last provider)
           if (!term && !shell) { try { await writeTextFile(`${appHome()}/hansol-office/launch.json`, JSON.stringify({ kind: f.kind, model: f.model, effort: f.effort, parentMode: f.parentMode, byKind: { ...(f.mem ?? {}), [f.kind]: { model: f.model, effort: f.effort } } })); } catch {} }

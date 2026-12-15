@@ -19,6 +19,7 @@ import { panelFit, sideFit as sideFitBase } from "./panel.js";
 import { appHome, exec, focused, hc, readTextFile, run, setShared, shared, spaces, panes, writeTextFile } from "herdr";
 import { freeSweepPlan, sweepKey, goneError, moveByLabelPlan, plateKeyFor, roomsToRelease, roomRenames, runMovePlan, teamSpaceState, watchNewRooms } from "./actions.js";
 import { clipName, NAME_EM, NAME_EM_FULL, chipPeople } from "./ui-rules.js";
+import { errorText, uiNote } from "./ui-log.js";
 import { idleDeskPose, idleSlot, commanderInfo, tripShowsPapers, clearTransient, isSeatSpot, errandAllowed, tierFor, hash, moonPhase, wantsBreak, breakAllowed, breakSeconds, deskStage, seatedDepth, starsShown, moonShown, doorTimeline, doorStateOf, stuckAction, stuckCheck, liveKinds, replyWaiting, flockBirds, wingFrame, BIRD_SCALE, LEGEND_MARKS, LEGEND_PC_RULES, LEGEND_STRIP, fillPlates, l86WaitPose } from "./life.js";
 import { boardDots, boardElements, fixedBoard, WEATHER_KINDS, brandShown } from "./board.js";
 import { STATE, P, dot, chip, platform, platformIcon, stateOf, answeredView, blockedText, snapBox, fitZoom as fitZoomBase, bleedBox, planWaitText, RIGHT_EDGE, activityLabel } from "./common.js";
@@ -258,7 +259,7 @@ export class OfficePart {
     if (sw.state === "none") { const ids = new Set((list ?? []).map((x) => x?.address)); for (const k of [...this._freeTried.keys()]) if (!ids.has(k.replace(/@back$/, ""))) this._freeTried.delete(k); for (const k of [...this._freeBorn.keys()]) if (!ids.has(k)) this._freeBorn.delete(k); return; }
     if (sw.state === "make") { if (now - (this._freeMadeAt ?? 0) < 30000) return; this._freeMadeAt = now; }
     else for (const a of sw.targets) this._freeTried.set(sweepKey(a), now);
-    cx.spawn(async (cx) => { try { const r = await runMovePlan(run, hc, sw); if (!r.ok && !goneError(r.error)) this.dbgErr(r.error ?? "free sweep failed", "freeLife"); } catch (e) { this.dbgErr(e, "freeLife"); } cx.notify(); }); // ★103-5c a terminal gone before the label (not_found) is skipped, not left in error.txt
+    cx.spawn(async (cx) => { try { const r = await runMovePlan(run, hc, sw); if (!r.ok && !goneError(r.error)) this.dbgErr(r.error ?? "free sweep failed", "freeLife"); } catch (e) { this.dbgErr(e, "freeLife"); } cx.notify(); }); // ★103-5c a terminal gone before the label (not_found) is skipped, not left in ui-errors.jsonl
   }
 
   // ★97 a leader that is free while its workers are all in one space moves into that space by itself (labels; the shown space never changes).
@@ -282,11 +283,7 @@ export class OfficePart {
     for (const k of [...this._teamFailed]) if (!ids.has(k)) this._teamFailed.delete(k);
   }
 
-  dbgErr(e, where) { // TEMP-DBG
-    const p = `${appHome()}/hansol-office/error.txt`;
-    readTextFile(p).then((prev) => writeTextFile(p, `${String(prev ?? "").slice(-3000)}
-${new Date().toISOString()} ${where}${where === "board" ? ` [last step: ${this._bp ?? "?"}]` : ""}: ${e?.stack ?? (e === null ? "null thrown" : typeof e === "object" ? JSON.stringify(e) : String(e))}`.slice(-3500), prev)).catch(() => {});
-  }
+  dbgErr(e, where) { uiNote("error", "office", where === "board" ? `board [last step: ${this._bp ?? "?"}]` : where, errorText(e)); } // (ui-log.js: ui-errors.jsonl; it was error.txt)
 
   // The frame of a walk by the person's own clock (not one shared counter): the walk starts on frame 0, one frame per WALK_FRAME_MS.
   walkFrameIndex(p, n) {
@@ -1151,7 +1148,7 @@ ${new Date().toISOString()} ${where}${where === "board" ? ` [last step: ${this._
       if (rt.n < 3) { rt.n++; rt.at = t0; cx.timer.after(50, (c) => c.notify()); }
     }
     this._ph = []; this._cur = null; this._poseMemo = new Map(); this.ph("sync");
-    try { return this.officeInner(list, cx); } catch (e) { this.dbgErr(e, "render"); throw e; } finally { this._poseMemo = null; this._unswap?.(); this._unswap = null; this.phEnd(cx, t0, list.length); }
+    try { return this.officeInner(list, cx); } finally { this._poseMemo = null; this._unswap?.(); this._unswap = null; this.phEnd(cx, t0, list.length); }
   }
 
   // ★54 render phases: ph(name) closes the one before and notes the name where a stopped render leaves it (globalThis.__hudPhase); the file is written from a timer, never in render.

@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { closeOverlay, hc, openOverlay, props, setShared, settings, shared, spaces } from "herdr";
-import { RAD, P, dot, ago, STATE, platform, platformIcon, stateOf, fmtMem, blockedText } from "./common.js";
+import { RAD, P, dot, ago, STATE, platform, platformIcon, stateOf, fmtMem, blockedText, sendText } from "./common.js";
 import { commanderInfo, unwrapHcScreen } from "./life.js";
 import { isWorker, teamFixPlan, teamSpaceState } from "./actions.js";
 import { iconBtn, tabs, menuList, inlineRename, renameState } from "./ui.js";
@@ -436,7 +436,7 @@ export class DetailPart {
     const send = (cx) => { // ★106: the approve / refuse buttons moved to approvalAsk (they press the number read from the screen, not Enter / Esc)
       const t = String(st?.value() ?? "").trim(); if (!t) return;
       try { st.set_value(""); } catch {}
-      cx.spawn(async (cx) => { try { const r = await hc(["send", a.address, t]); if (r?.code) throw new Error(String(r.stderr || `hc send: ${r.code}`).slice(0, 160)); } catch (e) { this.opError = { id: a.id, text: String(e?.message ?? e), at: Date.now() }; } cx.notify(); });
+      cx.spawn(async (cx) => { try { const r = await sendText(a.address, t); if (r?.code) throw new Error(String(r.stderr || `hc send: ${r.code}`).slice(0, 160)); } catch (e) { this.opError = { id: a.id, text: String(e?.message ?? e), at: Date.now() }; } cx.notify(); });
     };
     return v_flex().id("composer").flex_none().gap(8).px(14).pt(6).pb(12)
       .when(waiting, (x) => x.child(div().id("composer-hint").min_w(0).truncate().text_color(APPROVE_HINT).text_size(13).child("거부 후 이유를 입력해 전송하면 다음 지시로 전달됩니다")))

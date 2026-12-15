@@ -1,9 +1,13 @@
 // hansol: shared state model, colours and small helpers (used by every part).
 import { div, svg, image } from "gpui-kit";
-import { shared } from "herdr";
+import { exec, shared } from "herdr";
 import { answeredNow } from "./approve.js";
 import { shellWaiting } from "./ui-rules.js";
 import { MZ_PAL } from "./mz-ui.js";
+
+/** hc send, every one of the mod's (2026-12-16 #44). Not hc(), which the App stops at 30 s: hc send types the text only once its wait is over (a person's draft in the box: 60 s after the last key; a claude
+ *  just started), so a stopped one was lost. 10 min: the App's longest. */
+export const sendText = (address, text) => exec("hc", ["send", address, text], { timeout: 600000 });
 
 // ★25-1: the box of a right-hand overlay (the terminal window / the side panel), from the window's real size:
 // the right edge is 8px inside the window, the width at most 40% of the window.

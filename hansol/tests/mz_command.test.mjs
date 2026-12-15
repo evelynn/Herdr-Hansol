@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { orderPlan, briefing, reachable, crewOf, ADD_CAP, orderFile, ordersDirCommand, LONG_ORDER, oneLine, bareOrder, followUp, sendFailed, DONE_LABEL } from "../mods/hansol/mz-command.js";
+import { REPORT_DIR, reportPath, isReportPath, isUnified, reportTitle, unifiedTitle, reportGist } from "../mods/hansol/mz-report.js";
 
 const A = (id, status = "idle", extra = {}) => ({ id, address: `t${id}`, source: "app", status, name: `n${id}`, ...extra });
 const fleet = [A("1"), A("2", "working"), A("3", "blocked"), { id: "4", source: "claude", status: "idle" }];
@@ -30,20 +31,12 @@ test("the first order: the order, its work space, how to add crew, the crew; not
   assert.match(h, /hc run --bg --name <영문 소문자 이름> --cwd "D:\/w s" --label herdr\.space=sp1 claude '--allowedTools=Bash\(hc:\*\)' "<첫 지시>"/); // (its first task with the launch: a send to a starting one can be lost)
 });
 
-test("the role file: what a flagship does itself and hands on, the procedure, the report, the tidy-up", () => {
-  const t = readFileSync(new URL("../mods/hansol/flagship-role.md", import.meta.url), "utf8");
-  for (const s of ["너는 이 행성계(작업공간)의 기함이다", "코드·문서·테스트 작성, 길어지는 조사", "먼저 증원함", "한두 번의 확인으로 답이 끝나는 질문", "hc file write <경로>", "우회하지 않음", "하위 작업으로 분해", "처음 지시할 때만 회신 방법", "/clear 하거나 회수할 수 있음", "--force 를 쓰지 않음", `hc label $HC_TERMINAL_ID ${DONE_LABEL}<번호>=1`]) assert.ok(t.includes(s), s);
-  assert.ok(!t.includes("직접 처리하십시오"));
-  assert.match(t, /착수 전 점검: 해석이 여럿이거나 완료 기준·필요한 값이 없으면 분배 전에 질문을 한 번에 모아 질문 도구\(AskUserQuestion\)/);
-  assert.match(t, /진행 중에는 보고서를 쓰지 않음\. 받은 지령이 모두 끝났을 때 통합 보고서 1장을 \.mosses\/reports\/통합-YYYYMMDD-HHMMSS-<짧은제목>\.md/); // (W1 t6w: the carrier lists the files named 통합-)
-  assert.match(t, /첫 줄 # \[통합 보고\] <제목>, 이어서 ## 지령별 결과\(표: 지령 \| 담당 위성 \| 결과 \| 상태\) · ## 사용자 결정 사항 · ## 남은 위험/);
-  assert.match(t, /회수 후보\(직접 추가한 위성만\)·초기화 후보·대기 유지\(다음 작업에 쓸 맥락 보유\)로 나눠 질문 도구로 승인을 받고, 승인된 것만 실행/);
-  assert.match(t, /회수 = hc kill <주소> 후 hc rm <주소>/);
-  assert.match(t, /초기화 = 일이 멈춘 뒤 MSYS_NO_PATHCONV=1 hc keys <주소> \/ c l e a r enter/); // (2026-12-12 checked: hc send wraps it in <hc> tags, Git Bash turns "/clear" into a path)
-  assert.match(t, /대기 유지 = hc label <주소> mz\.keep=1/);
-  assert.match(t, /서브에이전트·셸을 써도 됨/); // the crew may use their own subagents and shells
-  assert.match(t, /앞서 맡긴 일의 후속·수정·결함은 그 일을 했던 승무원\(같은 파일·같은 기능 담당\)에게 맡기고, 그 승무원이 없어졌을 때만 다른 승무원에게\. 단, 담당이 이미 일하는 중이면 파일이 겹치지 않는 일.*바로 맡기고, 같은 파일을 고쳐야 하는 일만 담당에게 순서대로 맡김/); // (user 2026-12-12: related work to the related crew; 2026-12-15: it is busy and the files differ, a new one starts at once)
-  assert.equal(t.match(/통합 보고서/g).length, 2); // said once (the report line, and the tidy-up after it): no repeats
+test("the role file (#46): short; orchestrate, and what it must know to talk to its crew and the carrier", () => {
+  const t = readFileSync(new URL("../mods/hansol/flagship-role.md", import.meta.url), "utf8"); assert.ok(t.length <= 1200, String(t.length));
+  for (const s of ["너는 이 행성계(작업공간)의 기함이다", "승무원(위성)에게 맡겨 오케스트레이션한다", "스스로 판단한다", "$HC_TERMINAL_ID", "hc send <주소>", "hc wait <주소>", "hc read <주소>", "증원 명령(hc run)의 마지막 인자", "blocked", `hc label $HC_TERMINAL_ID ${DONE_LABEL}<번호>=1`, "hc file write <경로>", "회수(hc kill 후 hc rm)는 네가 직접 추가한 승무원만 한다"]) assert.ok(t.includes(s), s);
+  // a report made as it says is one the carrier takes
+  const file = /통합-YYYYMMDD-HHMMSS-<짧은제목>\.md/.exec(t)[0].replace("YYYYMMDD-HHMMSS", "20261216-014500").replace("<짧은제목>", "짧은제목"), path = reportPath("D:/w", file); assert.ok(t.includes(REPORT_DIR + "/통합-")); assert.ok(isReportPath(path) && isUnified(path));
+  const md = `${/# \[통합 보고\] <제목>/.exec(t)[0]}\n\n${/## 지령별 결과/.exec(t)[0]}\n| ${/표\((.*?)\)/.exec(t)[1]} |\n|---|---|---|---|\n| #7 | t2 | 고침 | 완료 |\n`; assert.equal(unifiedTitle(reportTitle(md, file)), "<제목>"); assert.deepEqual(reportGist(md).lines, ["#7 고침 · 완료"]);
 });
 
 test("crew a flagship added (its children) join up to the cap; the rest are over it", () => {

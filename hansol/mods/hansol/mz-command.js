@@ -81,7 +81,7 @@ export async function clearFlag(io, address, waitMs = 30000, stepMs = 1000) {
   return `기함이 ${Math.round(waitMs / 1000)}초 안에 입력을 받을 수 있게 되지 않음`;
 }
 
-/** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (2026-12-15 #40: given at launch, or once by mosses.js mzOrder).
+/** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (a system prompt given at launch, and only then, #46).
  *  home: { space, folder } of the flagship's space, filled by the carrier (the flagship does not guess them). */
 export function briefing(flag, fleet, order, title, home, no) {
   const crew = (fleet ?? []).filter((a) => a.id !== flag.id);
