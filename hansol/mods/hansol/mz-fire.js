@@ -4,7 +4,7 @@
 import { clamp01 } from "./mosses-model.js";
 
 // ms of the scene: the light leaves at GO (before it, the carrier's own sending look), lands at HIT; then the flagship's own to its crew, the same but smaller.
-const GO = 500, HIT = 1500, CREW_GO = 1550, CREW_MS = 550, LAND_MS = 700;
+const GO = 1000, HIT = 3000, CREW_GO = 3100, CREW_MS = 1100, LAND_MS = 1400;
 export const FIRE_MS = CREW_GO + CREW_MS + LAND_MS, HOP_MS = CREW_MS + LAND_MS;
 const WHITE = "#ffffff", TAU = Math.PI * 2;
 const ph = (t, a, b) => clamp01((t - a) / (b - a));
