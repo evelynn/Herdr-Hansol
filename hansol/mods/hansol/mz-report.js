@@ -24,6 +24,20 @@ export function reportTitle(text, name) {
   return String(name ?? "").replace(/\.md$/i, "").replace(/^\d{8}-\d{6}-?/, "") || String(name ?? "");
 }
 
+/** 2026-12-15 (user) a report's gist in the MAIN drawer: each row of its "## 지령별 결과" table as "#n 결과 · 상태", n rows at most (more: how many left out);
+ *  without such a table, its first paragraph as one line. -> { lines, more } */
+export function reportGist(text, n = 3) {
+  const ls = String(text ?? "").split(/\r?\n/), plain = (s) => s.replace(/\\\|/g, "|").replace(/`|\*\*/g, "").trim(), cells = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(plain);
+  const h = ls.findIndex((l) => /^##\s+지령별 결과/.test(l.trim())), from = h < 0 ? -1 : ls.findIndex((l, i) => i > h && l.trim()), table = [];
+  if (from >= 0) for (const l of ls.slice(from)) { if (!/^\s*\|/.test(l)) break; table.push(l); }
+  const head = table.length ? cells(table[0]) : [], ri = head.indexOf("결과") >= 0 ? head.indexOf("결과") : head.length - 2, si = head.indexOf("상태") >= 0 ? head.indexOf("상태") : head.length - 1;
+  const rows = table.slice(1).filter((l) => !/^[\s|:-]+$/.test(l)).map(cells).map((c) => [/#\d+/.exec(c[0])?.[0], c[ri]].filter(Boolean).join(" ") + (c[si] ? ` · ${c[si]}` : ""));
+  if (rows.length) return { lines: rows.slice(0, n), more: Math.max(0, rows.length - n) };
+  const i = ls.findIndex((l) => l.trim() && !/^\s*(#|\||---|```)/.test(l)), para = [];
+  if (i >= 0) for (const l of ls.slice(i)) { if (!l.trim() || /^\s*(#|\|)/.test(l)) break; para.push(plain(l.replace(/^\s*[-*]\s+/, ""))); }
+  return { lines: para.length ? [para.join(" ")] : [], more: 0 };
+}
+
 /** What the viewer renders: at most SHOW_MAX characters, with a note when cut. */
 export function reportShown(text) {
   const t = String(text ?? "");
