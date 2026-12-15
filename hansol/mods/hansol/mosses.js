@@ -234,7 +234,6 @@ function shipNeon(el, ships, ms) {
 const mzFire = (to, direct, crew = [], slow = 1, at = Date.now()) => { (SCENE.fires ??= []).push({ to, direct, crew, d: FIRE_MS * slow, at }); SCENE.fxUntil = Math.max(SCENE.fxUntil ?? 0, at + FIRE_MS * slow); };
 // What mz-fire.js draws with, on el (dx, dy: where the scene's corner is in it), and a flagship as an end of its beams.
 const putOn = (el, dx = 0, dy = 0) => (colour, width, polys, closed) => el.child(paint(polys.reduce((b, p) => b.add_polygon(p.map(([x, y]) => [x + dx, y + dy]), closed), width ? PathBuilder.stroke(width) : PathBuilder.fill()), colour).absolute().inset_0());
-const lightOn = (el, dx = 0, dy = 0) => (x, y, r, o) => el.child(image(`${A}/glow-white.png`).absolute().left(x + dx - r).top(y + dy - r).w(r * 2).h(r * 2).opacity(o));
 const flagEnd = (f, [x, y] = [f.x, f.y]) => { const [W, H] = shipBox(f.ship, f.k ?? 0.96); return shipEnd(x, y, W, H, SHIP_LINES[f.ship], SHIP_W, SHIP_HS[f.ship]); };
 const RECALL_MS = 1500, RECALL_GLOW = 700; // 2026-12-12 user: a flagship recalled - its ghost flies home to the carrier, then the hub glows once
 const mzRecall = (f, slow = 1, at = Date.now()) => { (SCENE.recalls ??= []).push({ id: f.id, ship: f.ship ?? 0, x: f.x, y: f.y, k: f.k ?? 0.96, at, d: RECALL_MS * slow, g: RECALL_GLOW * slow }); SCENE.fxUntil = Math.max(SCENE.fxUntil ?? 0, at + (RECALL_MS + RECALL_GLOW) * slow); }; // (slow: the review pictures)
@@ -399,7 +398,7 @@ class MzOrbit extends View {
     { SCENE.beams = (SCENE.beams ?? []).filter((bm) => ms - bm.at < BEAM_MS); // 2026-12-11 an order leaves the carrier, a report comes back to it, a message runs from moon to moon: drawn out with a bright head, then fading
       const flagOf = (id) => SCENE.flagSpots?.find((f) => f.id === id), hops = new Map(); // 2026-12-15 a flagship's order to its crew: the order scene's own last part (drawHop), one for all it sent at once
       for (const bm of SCENE.beams) if (flagOf(bm.from) && bm.to !== CARRIER && at.get(bm.from) && placeOf(bm.to)) { const k = `${bm.at}|${bm.from}`; hops.set(k, [...(hops.get(k) ?? []), bm]); }
-      for (const g of hops.values()) drawHop(putOn(el), lightOn(el), ms - g[0].at, flagEnd(flagOf(g[0].from), at.get(g[0].from)), endsOf(g.map((bm) => bm.to)), FLAG_C);
+      for (const g of hops.values()) drawHop(putOn(el), ms - g[0].at, flagEnd(flagOf(g[0].from), at.get(g[0].from)), endsOf(g.map((bm) => bm.to)), FLAG_C);
       for (const bm of SCENE.beams) { if (hops.has(`${bm.at}|${bm.from}`) && bm.to !== CARRIER) continue;
         const p0 = bm.from === CARRIER ? SCENE.carrier : placeOf(bm.from), p1 = bm.to === CARRIER ? SCENE.carrier : placeOf(bm.to); if (!p0 || !p1 || String(p0) === String(p1)) continue; // (the same: inside one folded planet)
         const f = (ms - bm.at) / BEAM_MS, e = easeOut(Math.min(1, f * 1.8)), hx = p0[0] + (p1[0] - p0[0]) * e, hy = p0[1] + (p1[1] - p0[1]) * e, o = 1 - clamp01((f - 0.55) / 0.45);
@@ -413,7 +412,7 @@ class MzOrbit extends View {
       const ring = (x, y, r, colour) => { const rr = Math.max(2, Math.round(r)); spot(shape(`fx-ring|${rr}`, () => PathBuilder.stroke(1.4).add_polygon(circle(rr + 1, rr + 1, rr, 28), true)), colour, x, y, rr + 1); };
       if (c0 && SCENE.fires.length) { const M = 200; over = div().absolute().left(-M).top(-M).w(W + M * 2).h(H + M * 2); // (not cut at the scene's edge: in a system the carrier stands above it, on the title row)
         for (const o of SCENE.fires) { const to = endsOf(o.to ? [o.to] : o.direct);
-          drawFire(putOn(over, M, M), lightOn(over, M, M), ((ms - o.at) / o.d) * FIRE_MS, { c0, R: (STATION_W * MAIN.k) / 2, to, crew: endsOf(o.crew), busy: SCENE.flagSpots?.find((f) => f.id === o.to)?.st === "working", head: (ms % NEON_LAP) / NEON_LAP, neon: NEON, work: sc("working"), flag: FLAG_C }); } }
+          drawFire(putOn(over, M, M), ((ms - o.at) / o.d) * FIRE_MS, { c0, R: (STATION_W * MAIN.k) / 2, to, crew: endsOf(o.crew), busy: SCENE.flagSpots?.find((f) => f.id === o.to)?.st === "working", head: (ms % NEON_LAP) / NEON_LAP, neon: NEON, work: sc("working"), flag: FLAG_C }); } }
       SCENE.recalls = (SCENE.recalls ?? []).filter((o) => ms - o.at < o.d + o.g); // a flagship recalled (mzRecall): its outline flies home shrinking and fading, then the hub glows softly
       for (const o of c0 ? SCENE.recalls : []) { const t = ms - o.at; SCENE.fxUntil = Math.max(SCENE.fxUntil, ms + 50);
         if (t < o.d) { const p = t / o.d, e = p * p * (3 - 2 * p), u = 1 - e, qx = (o.x + c0[0]) / 2, qy = Math.min(o.y, c0[1]) - 60, x = u * u * o.x + 2 * u * e * qx + e * e * c0[0], y = u * u * o.y + 2 * u * e * qy + e * e * c0[1];

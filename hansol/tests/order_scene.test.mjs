@@ -14,13 +14,13 @@ async function scene(status, inside = false) {
   const views = { orbit: new L.MzOrbit(), moons: new L.MzMoons(), main: new L.MzMain() }, look = (v) => { seen = []; LOG.on = []; views[v].draw(); const els = LOG.on; LOG.on = null; return { els, seen }; };
   return { ...L, look, wait: (ms) => { clock += ms; }, now: () => clock, end: () => { Date.now = real; globalThis.window.paint_path = paint0; } };
 }
-const glows = (l) => l.els.filter((e) => /glow-white/.test(e.src ?? "")).length;
+const glows = (l) => l.els.filter((e) => /glow-white/.test(e.src ?? "")).length, tip = (l) => l.seen.filter((p) => p.c === "#ffffffff" && p.pts.length === 10).length; // (mz-fire.js: a light's white tip)
 
 for (const inside of [false, true]) test(`an order to the flagship, ${inside ? "in a system" : "in the cluster"}: drawn often for 2.8 s, then still again; nothing slid by the App`, async () => {
   const w = await scene("idle", inside); try {
-    w.look("orbit"); assert.ok(w.SCENE.fxUntil <= w.now()); w.mzFire("u0", ["u0"], ["u1", "u2"]); let most = 0, lit = 0;
-    for (let t = 0; t < 2800; t += 40) { const l = w.look("orbit"); assert.ok(w.SCENE.fxUntil > w.now(), "often at " + t); assert.deepEqual(l.els.filter((e) => e.slide.length), []); most = Math.max(most, l.els.length); lit += glows(l) > 0; w.wait(40); }
-    assert.ok(lit > 30, "the white lights"); assert.ok(most < 160, most + " elements"); w.look("orbit"); w.wait(60); assert.equal(glows(w.look("orbit")), 0); assert.equal(w.SCENE.fires.length, 0, "nothing left of it"); assert.ok(w.SCENE.fxUntil <= w.now()); assert.deepEqual(w.BAD, []);
+    w.look("orbit"); assert.ok(w.SCENE.fxUntil <= w.now()); w.mzFire("u0", ["u0"], ["u1", "u2"]); let most = 0, lit = 0, sprites = 0;
+    for (let t = 0; t < 2800; t += 40) { const l = w.look("orbit"); assert.ok(w.SCENE.fxUntil > w.now(), "often at " + t); assert.deepEqual(l.els.filter((e) => e.slide.length), []); most = Math.max(most, l.els.length); lit += tip(l) > 0; sprites += glows(l); w.wait(40); }
+    assert.ok(lit > 30, "the light runs"); assert.equal(sprites, 0, "no sprites (2026-12-15 user)"); assert.ok(most < 60, most + " elements"); w.look("orbit"); w.wait(60); assert.equal(tip(w.look("orbit")), 0); assert.equal(w.SCENE.fires.length, 0, "nothing left of it"); assert.ok(w.SCENE.fxUntil <= w.now()); assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
 });
 
@@ -30,8 +30,8 @@ test("the carrier sends till the scene is through, though hc send is done; a dec
 });
 
 test("two orders one after the other, the second to a flagship already at work: both scenes whole, then still again", async () => {
-  const w = await scene("working"); try { const n = () => { const l = w.look("orbit"); return { all: l.seen.length, glow: glows(l), white: l.seen.filter((p) => p.c === "#ffffffff" && p.w === 3).length, line: l.seen.filter((p) => p.pts.length === 128 && p.w > 2 && p.c.startsWith("#ffffff")).length }; }; w.look("orbit");
-    w.mzFire("u0", ["u0"]); w.wait(1000); const one = n(); assert.equal(one.white, 1, "the beam to a flagship at work too"); w.mzFire("u0", ["u0"]); w.wait(300); assert.ok(n().all > 0); w.wait(300); const two = n(); assert.ok(two.line >= 1, "the first landed"); assert.ok(two.glow > 0); w.wait(400); assert.equal(n().white, 1, "the second's beam"); assert.equal(w.SCENE.fires.length, 2);
+  const w = await scene("working"); try { const n = () => { const l = w.look("orbit"); return { all: l.seen.length, glow: glows(l), white: tip(l), line: l.seen.filter((p) => p.pts.length === 128 && p.w > 2 && p.c.startsWith("#ffffff")).length }; }; w.look("orbit");
+    w.mzFire("u0", ["u0"]); w.wait(1000); const one = n(); assert.equal(one.white, 1, "the beam to a flagship at work too"); w.mzFire("u0", ["u0"]); w.wait(300); assert.ok(n().all > 0); w.wait(300); const two = n(); assert.ok(two.line >= 1, "the first landed"); assert.equal(two.glow, 0); w.wait(400); assert.equal(n().white, 1, "the second's light"); assert.equal(w.SCENE.fires.length, 2);
     w.wait(900); n(); assert.equal(w.SCENE.fires.length, 1); assert.ok(w.mainKey(w.now()).startsWith("sending")); w.wait(1100); n(); assert.equal(w.SCENE.fires.length, 0); w.wait(60); assert.ok(w.SCENE.fxUntil <= w.now()); assert.ok(!w.mainKey(w.now()).startsWith("sending")); assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
 });
@@ -46,6 +46,6 @@ test("a mission's lines: faint and thin, the same idle, at work and with an orde
 });
 
 test("the flagship's order to its crew is the small scene, a reply to it the thin beam", async () => {
-  const w = await scene("working"); try { for (const id of ["u1", "u2"]) w.mzBeam("u0", id, "#ffffff", w.now()); w.wait(300); const l = w.look("orbit"), one = l.seen.filter((p) => p.c.startsWith("#ff7ad9") && p.w > 2).length; assert.ok(one >= 4); w.wait(400); assert.ok(glows(w.look("orbit")) > 0);
+  const w = await scene("working"); try { for (const id of ["u1", "u2"]) w.mzBeam("u0", id, "#ffffff", w.now()); w.wait(300); const l = w.look("orbit"); assert.ok(l.seen.filter((p) => p.c.startsWith("#ff7ad9")).length >= 4); assert.equal(tip(l), 2, "one light to each"); w.wait(400); assert.equal(glows(w.look("orbit")), 0);
     w.wait(2000); w.look("orbit"); w.mzBeam("u1", "u0", "#ffffff", w.now()); w.wait(300); assert.equal(glows(w.look("orbit")), 0); assert.deepEqual(w.BAD, []); } finally { w.end(); }
 });
