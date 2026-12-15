@@ -24,12 +24,12 @@ test("a new satellite whose island comes late: its own system from the start, no
   } finally { w.end(); }
 });
 
-test("a launched flagship whose island comes late: the ship within the settle time, nothing moves, the briefing once", async () => {
+test("a launched flagship whose island comes late: the ship within the settle time, nothing moves, its order not sent again", async () => {
   const w = await late(); try {
     const before = await w.run(1), name = launch(w, "첫 지령"), still = (r) => { assert.equal(r.orbits, before.orbits, "nothing moved"); assert.ok(!r.moons.includes("app:tNew")); }; w.open("tNew", "Alpha", name, { status: "working" });
     const r = await w.run(4, still), ship = r.ships[0]; assert.equal(ship?.id, "app:tNew", "the ship within 4 s");
     w.HOST.agents.find((a) => a.address === "tNew").status = "idle"; await w.run(2, still); w.collect("tNew", "Alpha"); const q = await w.run(6, still);
-    assert.deepEqual([q.ships.length, q.ships[0].at, q.ships[0].x, q.ships[0].y], [1, ship.at, ship.x, ship.y]); assert.deepEqual(w.SENDS.map((s) => s[0]), ["tNew"]);
+    assert.deepEqual([q.ships.length, q.ships[0].at, q.ships[0].x, q.ships[0].y], [1, ship.at, ship.x, ship.y]); assert.equal(w.SHARED.get("hansol.mzFlag")["app:Alpha"], "app:tNew"); assert.equal(w.SENDS.length, 0, "its order went with the launch");
   } finally { w.end(); }
 });
 

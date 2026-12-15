@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderPlan, briefing, reachable, crewOf, ADD_CAP, orderFile, ordersDirCommand, LONG_ORDER, oneLine, bareOrder, followUp } from "../mods/hansol/mz-command.js";
+import { readFileSync } from "node:fs";
+import { orderPlan, briefing, reachable, crewOf, ADD_CAP, orderFile, ordersDirCommand, LONG_ORDER, oneLine, bareOrder, followUp, sendFailed, DONE_LABEL } from "../mods/hansol/mz-command.js";
 
 const A = (id, status = "idle", extra = {}) => ({ id, address: `t${id}`, source: "app", status, name: `n${id}`, ...extra });
 const fleet = [A("1"), A("2", "working"), A("3", "blocked"), { id: "4", source: "claude", status: "idle" }];
@@ -21,33 +22,28 @@ test("picked satellites get the order; one waiting for approval is held", () => 
   assert.deepEqual(p.held.map((a) => a.id), ["3"]);
 });
 
-test("the briefing (launch, once) gives the role, the crew and how they answer", () => {
+test("the first order: the order, its work space, how to add crew, the crew; nothing of the role", () => {
   const b = briefing({ id: null }, [A("2", "working"), A("3", "blocked")], "build it", "MES");
-  assert.match(b, /^\[기함 지령\] build it\n/);
-  assert.match(b, /"MES"의 기함/);
-  assert.match(b, /- t2 · n2 · working/);
-  assert.match(b, /하위 작업으로 분해/);
-  assert.match(b, /처음 지시할 때만 회신 방법/); // not a tail on every order to the crew
-  assert.match(b, /이번 한 번만/);
-  assert.match(b, /\.mosses\/reports\//); // where its md report goes (the carrier's report window)
-  assert.doesNotMatch(b, /서브에이전트를 새로 만들지 말고|위 목록 밖/);
-  assert.match(b, /증원: 작업공간 정보가 없어/); // no space given: it must not add crew
+  assert.deepEqual(b.split("\n"), ["[기함 지령] build it", "행성계: MES", "증원: 작업공간 정보가 없어 승무원을 추가하지 마십시오.", "승무원 (주소 · 이름 · 상태 · 하는 일):", "- t2 · n2 · working", "- t3 · n3 · blocked"]); // no space given: it must not add crew
   const h = briefing({ id: null }, [], "x", "MES", { space: "sp1", folder: "D:/w s" });
   assert.match(h, new RegExp(`최대 ${ADD_CAP}명`));
-  assert.match(h, /hc run --bg --name <영문 소문자 이름> --cwd "D:\/w s" --label herdr\.space=sp1 claude --allowedTools=Bash\(hc:\*\)/);
-  for (const t of [b, h]) { // W2 (docs/mosses-fleet.md): ask first, one report at the end, tidy the crew only with the person's approval
-    assert.match(t, /착수 전 점검: 해석이 여럿이거나 완료 기준·필요한 값이 없으면 분배 전에 질문을 한 번에 모아 질문 도구\(AskUserQuestion\)/);
-    assert.match(t, /진행 중에는 보고서를 쓰지 않음\. 받은 지령이 모두 끝났을 때 통합 보고서 1장을 \.mosses\/reports\/통합-YYYYMMDD-HHMMSS-<짧은제목>\.md/); // (W1 t6w: the carrier lists the files named 통합-)
-    assert.match(t, /첫 줄 # \[통합 보고\] <제목>, 이어서 ## 지령별 결과\(표: 지령 \| 담당 위성 \| 결과 \| 상태\) · ## 사용자 결정 사항 · ## 남은 위험/);
-    assert.match(t, /회수 후보\(직접 추가한 위성만\)·초기화 후보·대기 유지\(다음 작업에 쓸 맥락 보유\)로 나눠 질문 도구로 승인을 받고, 승인된 것만 실행/);
-    assert.match(t, /회수 = hc kill <주소> 후 hc rm <주소>/);
-    assert.match(t, /초기화 = 일이 멈춘 뒤 MSYS_NO_PATHCONV=1 hc keys <주소> \/ c l e a r enter/); // (2026-12-12 checked: hc send wraps it in <hc> tags, Git Bash turns "/clear" into a path)
-    assert.match(t, /대기 유지 = hc label <주소> mz\.keep=1/);
-    assert.match(t, /서브에이전트·셸을 써도 됨/); // the crew may use their own subagents and shells
-    assert.match(t, /앞서 맡긴 일의 후속·수정·결함은 그 일을 했던 승무원\(같은 파일·같은 기능 담당\)에게 맡기고, 그 승무원이 없어졌을 때만 다른 승무원에게\. 단, 담당이 이미 일하는 중이면 파일이 겹치지 않는 일.*바로 맡기고, 같은 파일을 고쳐야 하는 일만 담당에게 순서대로 맡김/); // (user 2026-12-12: related work to the related crew; 2026-12-15: it is busy and the files differ, a new one starts at once)
-    assert.equal(t.match(/통합 보고서/g).length, 2); // said once (the report line, and the tidy-up after it): no repeats
-  }
-  assert.doesNotMatch(h, /서브에이전트처럼 hc kill/); // (the old tidy-up without approval is gone)
+  assert.match(h, /hc run --bg --name <영문 소문자 이름> --cwd "D:\/w s" --label herdr\.space=sp1 claude '--allowedTools=Bash\(hc:\*\)' "<첫 지시>"/); // (its first task with the launch: a send to a starting one can be lost)
+});
+
+test("the role file: what a flagship does itself and hands on, the procedure, the report, the tidy-up", () => {
+  const t = readFileSync(new URL("../mods/hansol/flagship-role.md", import.meta.url), "utf8");
+  for (const s of ["너는 이 행성계(작업공간)의 기함이다", "코드·문서·테스트 작성, 길어지는 조사", "먼저 증원함", "한두 번의 확인으로 답이 끝나는 질문", "hc file write <경로>", "우회하지 않음", "하위 작업으로 분해", "처음 지시할 때만 회신 방법", "/clear 하거나 회수할 수 있음", "--force 를 쓰지 않음", `hc label $HC_TERMINAL_ID ${DONE_LABEL}<번호>=1`]) assert.ok(t.includes(s), s);
+  assert.ok(!t.includes("직접 처리하십시오"));
+  assert.match(t, /착수 전 점검: 해석이 여럿이거나 완료 기준·필요한 값이 없으면 분배 전에 질문을 한 번에 모아 질문 도구\(AskUserQuestion\)/);
+  assert.match(t, /진행 중에는 보고서를 쓰지 않음\. 받은 지령이 모두 끝났을 때 통합 보고서 1장을 \.mosses\/reports\/통합-YYYYMMDD-HHMMSS-<짧은제목>\.md/); // (W1 t6w: the carrier lists the files named 통합-)
+  assert.match(t, /첫 줄 # \[통합 보고\] <제목>, 이어서 ## 지령별 결과\(표: 지령 \| 담당 위성 \| 결과 \| 상태\) · ## 사용자 결정 사항 · ## 남은 위험/);
+  assert.match(t, /회수 후보\(직접 추가한 위성만\)·초기화 후보·대기 유지\(다음 작업에 쓸 맥락 보유\)로 나눠 질문 도구로 승인을 받고, 승인된 것만 실행/);
+  assert.match(t, /회수 = hc kill <주소> 후 hc rm <주소>/);
+  assert.match(t, /초기화 = 일이 멈춘 뒤 MSYS_NO_PATHCONV=1 hc keys <주소> \/ c l e a r enter/); // (2026-12-12 checked: hc send wraps it in <hc> tags, Git Bash turns "/clear" into a path)
+  assert.match(t, /대기 유지 = hc label <주소> mz\.keep=1/);
+  assert.match(t, /서브에이전트·셸을 써도 됨/); // the crew may use their own subagents and shells
+  assert.match(t, /앞서 맡긴 일의 후속·수정·결함은 그 일을 했던 승무원\(같은 파일·같은 기능 담당\)에게 맡기고, 그 승무원이 없어졌을 때만 다른 승무원에게\. 단, 담당이 이미 일하는 중이면 파일이 겹치지 않는 일.*바로 맡기고, 같은 파일을 고쳐야 하는 일만 담당에게 순서대로 맡김/); // (user 2026-12-12: related work to the related crew; 2026-12-15: it is busy and the files differ, a new one starts at once)
+  assert.equal(t.match(/통합 보고서/g).length, 2); // said once (the report line, and the tidy-up after it): no repeats
 });
 
 test("crew a flagship added (its children) join up to the cap; the rest are over it", () => {
@@ -76,8 +72,13 @@ test("a flagship waiting for approval is held; a gone flagship falls back to the
   assert.deepEqual(orderPlan(fleet, new Set(["2"]), "gone", "x", "S").sends.map((s) => s.text), ["x"]);
 });
 
-test("a flagship alone is told to do the work itself", () => {
-  assert.match(briefing(A("1"), [A("1")], "x", "S"), /- 없음: 직접 처리하십시오/);
+test("a flagship alone is told to add crew, not to do the work itself", () => {
+  assert.match(briefing(A("1"), [A("1")], "x", "S", { space: "sp1" }), /- 없음: 증원해서 맡기십시오$/); assert.match(briefing(A("1"), [A("1")], "x", "S"), /- 없음$/); // (no space known: it cannot add any)
+});
+
+test("an hc send that did not arrive: its exit code, or an answer saying it did not start", () => {
+  assert.equal(sendFailed({ code: 0, stdout: '{"started":true,"status":"working"}' }), null); assert.equal(sendFailed({ code: 0, stdout: "" }), null);
+  assert.ok(sendFailed({ code: 0, stdout: '{"started":false}' })); assert.equal(sendFailed({ code: 2, stderr: "blocked" }), "blocked");
 });
 
 test("an order goes as its text, line breaks as ⏎; only one over LONG_ORDER goes into a file (user 2026-12-12: no md for an ordinary order)", () => {
@@ -99,13 +100,12 @@ test("an order already headed [기함 지령] (a sent line pasted back) is not h
   assert.equal(bareOrder(pasted), "서랍 이동 되나?  … 지령 전문: D:\\VBOX\\docker/.mosses/orders/20261212-065347.md 를 읽고 수행");
   assert.equal(bareOrder("본문 [기함 지령] 가운데"), "본문 [기함 지령] 가운데"); // only the heads at the start
   const b = briefing({ id: null }, [], pasted, "S"), f = followUp([], pasted, null);
-  for (const t of [b, f]) assert.ok(t.startsWith("[기함 지령] 서랍 이동 되나?"), t.slice(0, 80)); // the head once (the briefing's role text names it again further down)
-  const fl = orderFile("[기함 지령] " + pasted + "x".repeat(LONG_ORDER), "D:/w", 0).line; assert.equal((fl.match(/\[기함 지령\]/g) ?? []).length, 1);
+  for (const t of [b, f]) assert.ok(t.startsWith("[기함 지령] 서랍 이동 되나?"), t.slice(0, 80)); // the head once  const fl = orderFile("[기함 지령] " + pasted + "x".repeat(LONG_ORDER), "D:/w", 0).line; assert.equal((fl.match(/\[기함 지령\]/g) ?? []).length, 1);
 });
 
-test("a numbered order (2026-12-15): its number in the head, how to say it is done once to a flagship not told yet; the head taken off again whatever its number", () => {
-  const units = [{ id: "a", address: "t1", source: "app", status: "working", name: "n1" }], send = (tell) => orderPlan(units, new Set(), "a", "build it", "S", [], 12, tell).sends[0].text;
-  assert.equal(send(false), "[기함 지령 #12] build it"); const t = send(true).split("\n"); assert.equal(t[0], "[기함 지령 #12] build it"); assert.equal(t.length, 2); assert.ok(t[1].includes("hc label t1 mz.done.12=1"), t[1]);
+test("a numbered order (2026-12-15): its number in the head; the head taken off again whatever its number", () => {
+  const units = [{ id: "a", address: "t1", source: "app", status: "working", name: "n1" }], text = orderPlan(units, new Set(), "a", "build it", "S", [], 12).sends[0].text;
+  assert.equal(text, "[기함 지령 #12] build it");
   assert.equal(bareOrder("[기함 지령 #12] [기함 지령] build it"), "build it"); assert.ok(orderFile("[기함 지령 #12] " + "x".repeat(LONG_ORDER), "D:/w", 0).line.startsWith("[기함 지령 #12] xxx"), "a long one keeps it too");
-  const b = briefing({ id: null }, [], "build it", "S", null, 7); assert.ok(b.startsWith("[기함 지령 #7] build it\n")); assert.ok(b.includes("hc label <기함 주소> mz.done.<번호>=1"));
+  const b = briefing({ id: null }, [], "build it", "S", null, 7); assert.ok(b.startsWith("[기함 지령 #7] build it\n"));
 });

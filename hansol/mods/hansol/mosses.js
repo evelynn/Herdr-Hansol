@@ -10,7 +10,7 @@
 // Pure parts: mosses-model.js. Design: hansol/docs/mosses-theme.md.
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Popover, Input, InputState, TextView, Textarea, TextareaState } from "gpui-base";
-import { setShared, shared, notify, hc, window as herdrWindow, openOverlay, closeOverlay, props, spaces, run, readTextFile, writeTextFile, exec } from "herdr";
+import { setShared, shared, notify, hc, window as herdrWindow, openOverlay, closeOverlay, props, spaces, run, readTextFile, writeTextFile, exec, appHome } from "herdr";
 import { P, stateOf, blockedText, platform, STATE, activityText, needsDecision } from "./common.js";
 import { openTerminalWindow, openReportWindow, closeReportWindow, reportOn, selectWindow, REPORT } from "./terminal-window.js";
 import { PANEL_STRIP_W } from "./panel.js";
@@ -21,7 +21,7 @@ import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 import { SHIP_LINES } from "./mosses-ships.js";
 import { carrierArt, carrierWarm } from "./mz-carrier-art.js";
 import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
-import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag } from "./mz-command.js";
+import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, sendFailed, LONG_ORDER } from "./mz-command.js";
 import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, orderProgress, stampEnds, ackOrders, nextOrderNo, markOrder, orderView, enterOut, lastSentSys, clampBox } from "./mz-report.js";
 import { endAgent } from "./actions.js";
 
@@ -54,7 +54,7 @@ const crewToggle = (key, id) => { const all = { ...(shared("hansol.mzCrewOff") ?
 const mainLog = (w, avail, text, nRep) => { const used = 18 + 6 + 18 + 4 + textW(text, 10.5) + (nRep ? 6 + textW(`REPORT ${pad2(nRep)}`, 10) + 16 : 0), full = "MOSSES · 메인시스템", row = w >= 180;
   const title = used + textW(full, 10.5) <= (row ? w : Math.min(316, avail)) ? full : "MOSSES"; return { title, w: Math.ceil(Math.max(row ? w : 200, used + textW(title, 10.5))) }; };
 const flagBadge = () => h_flex().flex_none().h(16).px(5).gap(3).items_center().rounded(3).bg(FLAG_C).child(icon("crown", 10, FLAG_INK)).child(div().text_size(10.5).font_weight(700).font_family(KO).text_color(FLAG_INK).child("기함"));
-const setFlag = (sys, id) => { const so = id == null ? ORDER.floor?.mzPends().find((x) => x.key === sys.key) : null; if (so) { ORDER.floor.mzLog(`대기 지령 취소 · ${so.pend}`, ROSE); so.pend = null; so.backAt = Date.now(); } // (put down while it starts: its briefing is not sent)
+const setFlag = (sys, id) => { const so = id == null ? ORDER.floor?.mzPends().find((x) => x.key === sys.key) : null; if (so) { if (so.brief || so.more?.length) ORDER.floor.mzLog(`대기 지령 취소 · ${so.pend}`, ROSE); so.pend = null; so.backAt = Date.now(); } // (put down while it starts: what waits for it is not sent; its first order went with the launch)
   setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [sys.key]: id }); const a = sys.units.find((u) => u.id === id); ORDER.floor?.mzLog(a ? `기함 지정 · ${nameOf(a)}` : "기함 해제", FLAG_C); };
 /** The report to show first: the newest unread one (of the system sys, when given), else the newest. */
 // The reports the person can read: the combined ones (2026-12-15: the tab, the badge and the list count the same). The one to show first: the newest unread, else the newest.
@@ -64,6 +64,8 @@ const SORTIE_MS = 1600; // 2026-12-12 a mission's end: the flagship's lines stay
 // 2026-12-12 flagship id -> the crew addresses it was last given (briefing at launch, then each order): later orders send only the change.
 // Kept in shared "hansol.mzTold" so a reload of the mod does not forget it (a plain Map made every order after an install say "승무원 추가" again)
 const TOLD = { get: (id) => shared("hansol.mzTold")?.[id], set: (id, crew) => setShared("hansol.mzTold", { ...(shared("hansol.mzTold") ?? {}), [id]: crew }) };
+// 2026-12-15 (#40) flagship id -> how it got its role (flagship-role.md): "launch" (a system prompt, it outlives /clear) or "sent" (with an order, a /clear forgets it). None (a satellite made flagship by hand, one launched before this): its next order brings it, once.
+const ROLE = { get: (id) => shared("hansol.mzRole")?.[id], set: (id, how) => setShared("hansol.mzRole", { ...(shared("hansol.mzRole") ?? {}), [id]: how }) }, roleFile = () => `${appHome()}/mods/hansol/flagship-role.md`;
 const BEAM_MS = 1400, ORDERED_MS = 10000, CARRIER = "carrier"; // 2026-12-11 the mothership: its console under a system, an order's / a report's / a message's beam, the flagship's gold (panel.js crown)
 const FLY_MS = 2000; // 2026-12-10 a new agent: its satellite flies in from far away for FLY_MS, is caught by its orbit, then its plate and its line in the lists appear
 const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
@@ -833,7 +835,7 @@ export class MossesPart {
       for (const e of msgs) { if (last != null && e.at > last) { mzBeam(e.from, e.to, NEON, now);
         for (const so of m.sorties?.values() ?? []) if (so.flag && (e.from === so.flag || e.to === so.flag) && !so.backAt) { so.flow.push({ from: e.from, to: e.to, at: e.at }); if (so.flow.length > 40) so.flow.shift(); const mate = e.from === so.flag ? e.to : e.from; if (!so.crew.includes(mate)) so.crew.push(mate); if (e.to === so.flag) setShared("hansol.mzQuiet", { ...(shared("hansol.mzQuiet") ?? {}), [mate]: false }); } } // the flagship and its crew, both ways: the 기함 지령 window's 교신 log and the lines
         top = Math.max(top, e.at); } m.msgAt = top; }
-    { const key = [...(m.sorties ?? [])].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.brief?.length ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; const all = Object.fromEntries(m.sorties ?? []); cx.timer.after(0, () => setShared("hansol.mzSorties", all)); } } // (saved when a mission changes)
+    { const key = [...(m.sorties ?? [])].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.more?.length ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; const all = Object.fromEntries(m.sorties ?? []); cx.timer.after(0, () => setShared("hansol.mzSorties", all)); } } // (saved when a mission changes)
     for (const [k, so] of m.sorties ?? []) { // 2026-12-12 the double flies back once every satellite it ordered has reported (m.ordered), and is gone after the flight
       { const busy = [so.flag, ...so.crew].some((id) => { const a = id && byId.get(id); return !!a && ["working", "blocked"].includes(stateOf(a).key); }); if (busy) so.calm = null; else so.calm ??= now; } // 2026-12-12 the mission lasts while its flagship or any of its crew works (the flagship rests between its turns)
       if (!so.backAt && !so.pend && so.ids.every((id) => !m.ordered?.has(id)) && so.calm && now - so.calm > 15000) { so.backAt = now; this.mzBusy(SORTIE_MS + 200); this.mzLog(`기함 보고 · ${so.title} · 지시 ${so.flow.filter((f) => f.from === so.flag).length} · 회신 ${so.flow.filter((f) => f.to === so.flag).length}`, STATE.done.color);
@@ -949,11 +951,11 @@ export class MossesPart {
     try { const r = await this.mzSendText(address, text, t.cwd); this.mzLog(`전달 시험 · ${address} · ${r?.code ? "실패" : "보냄"}`); } catch (e) { this.mzLog(`전달 시험 실패 · ${String(e?.message ?? e).slice(0, 60)}`, ROSE); }
   }
   /** Sends an order to cur's satellites: picks (agent ids), or only the flagship (flag) with its briefing (its crew: picks). Beams, the double's sortie, the log, hc send. */
-  mzOrder(cur, picks, flag, c2, input, text, fresh) { // input: the 기함 지령 window's (text: a review command's); fresh: the flagship was just cleared, it gets the briefing again
+  mzOrder(cur, picks, flag, c2, input, text, fresh) { // input: the 기함 지령 window's (text: a review command's); fresh: the flagship was just cleared, its crew is listed again
     const m = this.mz, amber = STATE.blocked.color;
-      const said = String(text ?? input?.value() ?? "").trim(), kept = shared("hansol.mzOrders") ?? {}, no = flag ? nextOrderNo(kept) : null, tell = !!flag && !(kept[cur.key] ?? []).some((o) => o.n && (o.to === flag.id || o.flag === nameOf(flag))); // (tell: its first numbered order, and no briefing said how)
-      const plan = orderPlan(cur.units.map((a) => ({ ...a, task: taskOf(a) })), picks, flag?.id, said, cur.title, flag ? TOLD.get(flag.id) : null, no, tell);
-      if (fresh && plan.sends.length) plan.sends[0].text = briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd }, no).replaceAll("<기함 주소>", flag.address); // as at launch (mzOrderFleet, mzFlagJoin)
+      const said = String(text ?? input?.value() ?? "").trim(), no = flag ? nextOrderNo(shared("hansol.mzOrders")) : null, needRole = !!flag && !ROLE.get(flag.id);
+      const plan = orderPlan(cur.units.map((a) => ({ ...a, task: taskOf(a) })), picks, flag?.id, said, cur.title, flag ? TOLD.get(flag.id) : null, no);
+      if ((fresh || needRole) && plan.sends.length) plan.sends[0].text = briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd }, no); // as at launch (mzOrderFleet)
       if (flag && plan.sends.length) TOLD.set(flag.id, plan.crew); // what the flagship knows of its crew: the next order says only what changed
       if (plan.error) { this.mzCmdErr = { text: plan.error, at: Date.now() }; c2.notify(); return; }
       try { input.set_value(""); } catch {}
@@ -967,8 +969,9 @@ export class MossesPart {
       if (plan.sends.length && flag) this.mzOrderNote(cur, said, nameOf(flag), flag, no); // 2026-12-12 kept with its reports to come (mz-report.js)
       if (plan.held.length) { const names = plan.held.map((a) => taskOf(a) || nameOf(a)).join(", "); this.mzLog(`지령 보류 · ${names}`, amber); try { notify({ title: "지령 보류 (승인 대기)", body: names.slice(0, 120) }); } catch {} }
       m.sending = (m.sending ?? 0) + plan.sends.length;
-      c2.spawn(async (c3) => { const bad = [];
-        await Promise.all(plan.sends.map(async (s) => { try { const r = await this.mzSendText(s.address, s.text, cur.units.find((u) => u.id === s.id)?.cwd); if (r?.code) bad.push(`${s.address}: ${String(r.stderr || r.code).slice(0, 80)}`); } catch (e) { bad.push(`${s.address}: ${String(e?.message ?? e).slice(0, 80)}`); } }));
+      c2.spawn(async (c3) => { const bad = []; let role = null;
+        if (needRole && plan.sends.length) { try { role = await readTextFile(roleFile()); } catch {} if (!role) this.mzLog("기함 역할 파일을 읽지 못함 · 지령만 보냄", ROSE); }
+        await Promise.all(plan.sends.map(async (s) => { try { const r = await this.mzSendText(s.address, role ? `${s.text}\n\n${role}` : s.text, cur.units.find((u) => u.id === s.id)?.cwd); if (r?.code) bad.push(`${s.address}: ${String(r.stderr || r.code).slice(0, 80)}`); else if (role && !sendFailed(r)) ROLE.set(s.id, "sent"); } catch (e) { bad.push(`${s.address}: ${String(e?.message ?? e).slice(0, 80)}`); } }));
         m.sending = Math.max(0, (m.sending ?? 0) - plan.sends.length);
         if (bad.length) { this.mzLog(`지령 실패 · ${bad.length}건`, ROSE); try { notify({ title: "지령 전송 실패", body: bad.join("\n").slice(0, 200) }); } catch {} }
         c3.notify(); });
@@ -1048,7 +1051,7 @@ export class MossesPart {
       .child(div().id("mz-cv-in").w_full().px(10).py(6).rounded(R_IN).border(1).border_color(NEON + "66").bg(tn("#050914b0")).text_size(13.5).font_family(KO).on_mouse_down("left", stop)
         .child(this.mzOrderIn ? Textarea.new(this.mzOrderIn) : cap("입력 칸을 만들지 못함", ROSE)))
       .child(h_flex().gap(8).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`${typed.length}자 · ${typed ? typed.split(/\r?\n/).length : 0}줄`)).child(div().flex_1())
-        .when(!!flag && !starting, (e) => { const can = !!typed.trim() && !this.mzClearing; return e.child(chipBtn("mz-cv-clear", this.mzClearing ? "초기화 중…" : "초기화 후 보내기", FLAG_C, "기함 /clear 후 이 지령을 처음 지령처럼 보냄\n(역할 안내·승무원 목록 다시 붙임)", (c2) => { if (can) this.mzClearOrder(cur, c2, this.mzOrderIn); }).opacity(can ? 1 : 0.4)); })
+        .when(!!flag && !starting, (e) => { const can = !!typed.trim() && !this.mzClearing; return e.child(chipBtn("mz-cv-clear", this.mzClearing ? "초기화 중…" : "초기화 후 보내기", FLAG_C, "기함 /clear 후 이 지령을 처음 지령처럼 보냄\n(승무원 목록 다시 붙임)", (c2) => { if (can) this.mzClearOrder(cur, c2, this.mzOrderIn); }).opacity(can ? 1 : 0.4)); })
         .child(div().on_mouse_down("left", stop).child(button("mz-cv-send", flag || starting ? `${cur.title} 기함에 지령 · Enter` : `${cur.title} 기함 출격 · Enter`, "ok", send))));
     const crewHead = h_flex().id("mz-cv-crew").flex_none().h(22).gap(6).items_center().cursor_pointer().on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ crew: !cv.crew }); c2.notify(); })
       .child(cap(`${cv.crew ? "▾" : "▸"} 승무원 ${nCrew}척 · 직접 지시`, NEON)).child(cap("시안 칸 = 기함 승무원 · 분홍 칸 = 바로 보낼 위성", tn("#6d83a3")));
@@ -1125,7 +1128,7 @@ export class MossesPart {
       if (cut > 0 && !wrong(t.slice(0, cut))) cx.timer.after(0, (c2) => this.mzOrderFleet(cur, c2, null, t.slice(cut + 1))); }
   }
   /** The flagship orchestrates (2026-12-12): the order goes to the flagship alone, with the crew chosen in the window (the others of the planet left out). */
-  /** 2026-12-15 (기함 지령 #35) 초기화 후 보내기: the flagship's /clear (mz-command.js clearFlag), then the typed order as its first, the briefing and the whole crew again.
+  /** 2026-12-15 (기함 지령 #35) 초기화 후 보내기: the flagship's /clear (mz-command.js clearFlag), then the typed order as its first, the whole crew again; its role too, unless it has it from its launch (ROLE).
    *  Not while it works or waits for a decision; a failed /clear or wait sends nothing and leaves the text in the box. */
   mzClearOrder(cur, c2, input) {
     const err = (t, c = c2) => { this.mzCmdErr = { text: t, at: Date.now() }; c.notify(); };
@@ -1138,13 +1141,13 @@ export class MossesPart {
     this.mzClearing = true; this.mzLog(`기함 초기화 · ${nameOf(flag)}`, FLAG_C);
     c2.spawn(async (c3) => { let why; try { why = await clearFlag({ hc, sleep: (ms) => c3.sleep(ms) }, flag.address); } catch (e) { why = String(e?.message ?? e).slice(0, 80); } finally { this.mzClearing = false; }
       if (why) { this.mzLog(`기함 초기화 실패 · ${why}`, ROSE); return err(why, c3); }
-      TOLD.set(flag.id, null); this.mzOrder(cur, new Set(crew.map((a) => a.id)), flag, c3, input, said, true); });
+      TOLD.set(flag.id, null); if (ROLE.get(flag.id) !== "launch") ROLE.set(flag.id, null); this.mzOrder(cur, new Set(crew.map((a) => a.id)), flag, c3, input, said, true); });
     c2.notify();
   }
   mzOrderFleet(cur, c2, input, text) {
     const so = this.mzPends().find((x) => x.key === cur.key), more = so ? String(text ?? input?.value() ?? "").trim() : "";
-    if (more) { // 2026-12-15 its flagship is still starting: the order joins the briefing, sent once when it is ready (it went ahead of it, or launched a second flagship)
-      const no = nextOrderNo(shared("hansol.mzOrders")); so.brief += `\n${headed(more, no)}`; try { input?.set_value(""); } catch {}
+    if (more) { // 2026-12-15 its flagship is still starting: the order waits for it (it launched a second flagship)
+      const no = nextOrderNo(shared("hansol.mzOrders")); (so.more ??= []).push(headed(more, no)); try { input?.set_value(""); } catch {}
       this.mzLog(`기함 지령 대기 · ${so.pend} 준비되면 전달`, FLAG_C); this.mzOrderNote(cur, more, so.pend, this.mzFlagOf(cur), no); c2.notify(); return; }
     const fleet = cur.units.filter(reachable), flag = fleet.find((a) => a.id === shared("hansol.mzFlag")?.[cur.key]) ?? null;
     const off = new Set(shared("hansol.mzCrewOff")?.[cur.key] ?? []), over = new Set(crewOf(flag?.id, fleet).over.map((a) => a.id)), crew = fleet.filter((a) => a.id !== flag?.id && !off.has(a.id) && !over.has(a.id)); // (over the cap: not its crew)
@@ -1153,14 +1156,15 @@ export class MossesPart {
     if (!said || so) return err("지령을 입력하세요");
     const sp = spaces().find((s) => s.name === String(cur.title)); if (!sp) return err("작업 공간을 찾지 못함");
     const m = this.mz, t = Date.now(), name = `기함 ${hms(t).slice(0, 5)}`, folder = cur.units.find((a) => a.cwd)?.cwd, no = nextOrderNo(shared("hansol.mzOrders"));
-    const brief = briefing({ id: null }, crew.map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: sp.id, folder }, no); // (where it may add crew: filled here, not guessed)
-    try { run("tab.new", { space: sp.id, name, ...(folder ? { folder } : {}), argv: ["claude", "--allowedTools=Bash(hc:*)"], focus: false }); } // a new agent of its own, apart from the crew; hc without asking (one value: a "--allowedTools X" would take the next word too). The briefing goes by hc send once it is ready (a long text as an argument goes through PowerShell's quoting)
+    const brief = briefing({ id: null }, crew.map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: sp.id, folder }, no), long = brief.length > LONG_ORDER; // (where it may add crew: filled here, not guessed)
+    try { run("tab.new", { space: sp.id, name, ...(folder ? { folder } : {}), argv: flagArgv(roleFile(), long ? null : brief), focus: false }); } // a new agent of its own, apart from the crew, with its role and its first order (#39: by hc send once ready, a claude still starting lost it)
     catch (e) { return err(`기함 출격 실패: ${String(e?.message ?? e).slice(0, 60)}`); }
     try { input?.set_value(""); } catch {}
-    (m.sorties ??= new Map()).set(cur.key, { key: cur.key, title: String(cur.title), at: t, text: said, ids: [], held: [], flag: null, pend: name, had: [...(m.shown ?? []), ...(m.wait?.keys() ?? [])], brief, told: crew.map((a) => a.address), flow: [], crew: [], backAt: null, st: null }); // the double flies out at once; the flagship joins it when it shows (mzFlagJoin)
+    (m.sorties ??= new Map()).set(cur.key, { key: cur.key, title: String(cur.title), at: t, text: said, ids: [], held: [], flag: null, pend: name, had: [...(m.shown ?? []), ...(m.wait?.keys() ?? [])], brief: long ? brief : null, more: [], told: crew.map((a) => a.address), flow: [], crew: [], backAt: null, st: null }); // the double flies out at once; the flagship joins it when it shows (mzFlagJoin); brief, more: what it is still to be sent
     mzFire(null, [], [], 1, t); this.mzBusy(SORTIE_MS + 400); this.mzLog(`기함 출격 · ${name} · 승무원 ${crew.length}척`, FLAG_C); this.mzOrderNote(cur, said, name, null, no); c2.notify();
   }
-  /** A launched flagship shows up as a satellite of its planet (by its tab's name): it becomes the planet's flagship and its order is awaited. A minute without it: given up. */
+  /** A launched flagship shows up as a satellite of its planet (by its tab's name) once its program reports a status: it becomes the planet's flagship. Its first order went with the launch; one over LONG_ORDER
+   *  goes now, when it is idle. Orders given while it started go once it has taken the first (working, done): an hc send to one still starting can be lost. Not seen at all in 90 s: given up (a start takes 50 to 68 s). */
   /** 2026-12-12 a satellite that reported to its flagship (hc send to it, or the mission ended) shows "대기 중", not "작업 보고": the report is the flagship's.
    *  Kept in shared "hansol.mzQuiet" { id: seenIdle } until it works again. */
   mzQuiet(list) {
@@ -1189,10 +1193,11 @@ export class MossesPart {
     const m = this.mz;
     for (const so of m.sorties?.values() ?? []) { if (!so.pend) continue;
       const a = systems.find((s) => s.key === so.key)?.units.find((u) => launchedAs(so, u)); if (a) so.pid = a.id;
-      if (a && reachable(a) && a.status === "idle") { const brief = so.brief.replaceAll("<기함 주소>", a.address), name = so.pend; // ready (its prompt is up): it gets the briefing
-        setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [so.key]: a.id }); so.flag = a.id; so.ids = [...new Set([...so.ids, a.id])]; so.pend = null; TOLD.set(a.id, so.told ?? []); (m.ordered ??= new Map()).set(a.id, { at: now, work: false }); mzFire(a.id, [], [], 1, now); this.mzLog(`기함 합류 · ${name}`, FLAG_C);
-        cx.timer.after(0, (c2) => c2.spawn(async () => { try { const r = await this.mzSendText(a.address, brief, a.cwd); if (r?.code) throw new Error(String(r.stderr || r.code)); } catch (e) { this.mzLog(`기함 지령 전송 실패 · ${String(e?.message ?? e).slice(0, 60)}`, ROSE); } })); }
-      else if (now - so.at > 90000) { this.mzLog(`기함 출격 실패 · ${so.pend} 가 1분 30초 안에 준비되지 않음`, ROSE); so.pend = null; so.backAt = now; } }
+      const idle = a?.status === "idle", up = !!a && reachable(a) && !a.unknown && (so.brief ? idle : !so.more?.length || a.status === "working" || a.status === "done" || (idle && now - so.at > 90000)); // (idle so long: its first turn is over and was looked at)
+      if (up) { const rest = [so.brief, ...(so.more ?? [])].filter(Boolean).join("\n"), name = so.pend;
+        setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [so.key]: a.id }); so.flag = a.id; so.ids = [...new Set([...so.ids, a.id])]; so.pend = null; so.brief = null; so.more = []; TOLD.set(a.id, so.told ?? []); ROLE.set(a.id, "launch"); (m.ordered ??= new Map()).set(a.id, { at: now, work: !idle }); mzFire(a.id, [], [], 1, now); this.mzLog(`기함 합류 · ${name}`, FLAG_C);
+        if (rest) cx.timer.after(0, (c2) => c2.spawn(async () => { let why; try { why = sendFailed(await this.mzSendText(a.address, rest, a.cwd)); } catch (e) { why = String(e?.message ?? e); } if (why) this.mzLog(`기함 지령 전송 실패 · ${why.slice(0, 60)}`, ROSE); })); }
+      else if (!a && now - so.at > 90000) { this.mzLog(`기함 출격 실패 · ${so.pend} 가 1분 30초 안에 나타나지 않음`, ROSE); so.pend = null; so.backAt = now; } }
   }
 
   // ---- 2026-12-12 the flagships' reports (mz-report.js): md files in <folder>/.mosses/reports, looked for when a flagship stops working, shown in the 기함 보고서 window.

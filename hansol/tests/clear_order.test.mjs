@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { clearFlag } from "../mods/hansol/mz-command.js";
 import { world } from "./mosses-load.mjs";
 
-// 2026-12-15 (기함 지령 #35): 초기화 후 보내기 in the MAIN window. The flagship's /clear (keys), a wait till it takes input, then the order with the briefing and its crew again.
+// 2026-12-15 (기함 지령 #35): 초기화 후 보내기 in the MAIN window. The flagship's /clear (keys), a wait till it takes input, then the order with its crew again; its role only to one that did not get it at its launch.
 const live = (state) => ({ code: 0, stdout: JSON.stringify({ state: "live", status: { state } }) });
 
 test("clearFlag: /clear typed as keys, then hc get till it is idle or done; a failed send or a timeout says why", async () => {
@@ -17,20 +17,18 @@ test("clearFlag: /clear typed as keys, then hc get till it is idle or done; a fa
 async function drawer(answer) {
   const w = await world(), later = [], tick = () => new Promise((r) => setImmediate(r));
   const box = { v: "새 일을 하라", value() { return this.v; }, set_value(x) { this.v = x; } }, ev = { stop_propagation() {}, notify() {}, sleep: async () => {}, timer: { after: (_m, f) => later.push(f) } }; ev.spawn = (f) => f(ev);
-  w.part.mzOrderIn = box; w.setFlag(w.system("Alpha"), "app:Alpha2"); w.HC.on = answer; w.HC.calls.length = 0;
+  w.FILES.set("/app/mods/hansol/flagship-role.md", "# 기함 역할"); w.part.mzOrderIn = box; w.setFlag(w.system("Alpha"), "app:Alpha2"); w.HC.on = answer; w.HC.calls.length = 0;
   w.SHARED.set("hansol.mzCarrier", { sys: "app:Alpha" }); w.SHARED.set("hansol.mzScreen", "carrier");
   const press = async () => { w.LOG.on = []; await w.run(0.5); const b = w.LOG.on.find((e) => e.id === "mz-cv-clear"); w.LOG.on = null; assert.ok(b, "the button is drawn"); b.click({}, ev); for (let i = 0; i < 5; i++) await tick(); for (const f of later.splice(0)) f(ev); };
   return { w, box, press, err: () => w.part.mzCmdErr?.text ?? null, hcs: () => w.HC.calls.map((a) => a.slice(0, 2).join(" ")) };
 }
 
-test("the button: /clear, then the order with the briefing and the whole crew (TOLD anew), the box emptied, the log line", async () => {
+for (const how of [null, "sent", "launch"]) test(`the button (role: ${how}): /clear, then the order with the whole crew (TOLD anew), the role unless it is a system prompt, the box emptied, the log line`, async () => {
   const { w, box, press, hcs } = await drawer((a) => (a[0] === "get" ? live("idle") : null)); try {
-    await press(); const sends = w.SENDS.filter((s) => s[0] === "Alpha2");
+    w.SHARED.set("hansol.mzRole", { "app:Alpha2": how }); await press(); const sends = w.SENDS.filter((s) => s[0] === "Alpha2");
     assert.deepEqual(hcs().filter((c) => !c.startsWith("get")), ["keys Alpha2", "send Alpha2"], "/clear first, then the order");
-    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes("당신은 행성계 \"Alpha\"의 기함입니다"), "the briefing again");
-    assert.ok(text.includes("Alpha1 · Alpha 1") && text.includes("Alpha3 · Alpha 3"), "the crew list again"); assert.ok(!text.includes("<기함 주소>") && text.includes("hc label Alpha2"), "its own address filled in");
-    assert.ok(text.includes("/clear 하거나 회수할 수 있음"), "the crew may be cleared or recalled");
-    assert.equal(box.v, ""); assert.ok(w.log().includes("기함 초기화 · Alpha 2"));
+    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes("행성계: Alpha"), "as a first order"); assert.equal(text.includes("# 기함 역할"), how !== "launch"); assert.equal(w.SHARED.get("hansol.mzRole")["app:Alpha2"], how === "launch" ? "launch" : "sent");
+    assert.ok(text.includes("Alpha1 · Alpha 1") && text.includes("Alpha3 · Alpha 3"), "the crew list again");    assert.equal(box.v, ""); assert.ok(w.log().includes("기함 초기화 · Alpha 2"));
   } finally { w.end(); }
 });
 
