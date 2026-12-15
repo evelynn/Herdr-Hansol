@@ -14,7 +14,7 @@ import { setShared, shared, notify, hc, window as herdrWindow, openOverlay, clos
 import { P, stateOf, blockedText, platform, STATE, activityText, needsDecision } from "./common.js";
 import { openTerminalWindow, openReportWindow, closeReportWindow, reportOn, selectWindow, REPORT } from "./terminal-window.js";
 import { PANEL_STRIP_W } from "./panel.js";
-import { NEON, FLAG_C, FLAG_INK, RULE, WIN_BG, tn, mzTheme, glass, glassFill, glassRim, sheen, shade, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag, shape, SHAPES, appear, firstDraw } from "./mz-ui.js";
+import { NEON, FLAG_C, FLAG_INK, RULE, WIN_BG, tn, bn, mzTheme, glass, glassFill, glassRim, sheen, shade, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag, shape, SHAPES, appear, firstDraw } from "./mz-ui.js";
 import { icon } from "./icons.js";
 import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, orbitGroups, warpVeil, clusterRooms, clusterDrop, pushWork, pastWork, sameWork, STATION_W, STATION_H, carrierK, carrierNarrow, carrierBox, overPlate, foldSummary, bandFit, tipText } from "./mosses-model.js";
 import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
@@ -423,12 +423,12 @@ class MzOrbit extends View {
 // A folded work space (the status panel's, a folded planet's): how many in each state, and the one work that matters most (a press opens that agent, like its card). A decision waiting: amber.
 const FOLD_LABEL = { shell: "셸 대기", idle: "대기" };
 const foldBox = (key, rows, open) => {
-  const { counts, top } = foldSummary(rows), ask = top?.st === "blocked", box = v_flex().id(`mzs-sum-${key}`).flex_none().px(10).py(8).gap(6).rounded(R_IN).bg(CARD_BG[top?.st] ?? glassFill("99")).border(1).border_color(CARD_EDGE[top?.st] ?? tn("#8fb4d824"));
-  if (!top) return box.child(div().text_size(12.5).font_family(KO).text_color(P.muted).child("모두 대기 중"));
+  const { counts, top } = foldSummary(rows), ask = top?.st === "blocked", box = v_flex().id(`mzs-sum-${key}`).flex_none().px(10).py(8).gap(6).rounded(R_IN).bg(CARD_BG[top?.st] ?? bn("#0b1526") + "99").border(1).border_color(CARD_EDGE[top?.st] ?? tn("#8fb4d824"));
+  if (!top) return box.child(div().text_size(12.5).font_family(KO).text_color(bn("#8fa4bf")).child("모두 대기 중"));
   return box.child(h_flex().flex_wrap().gap(10).items_center().children(counts.map(([k, n]) => h_flex().flex_none().gap(5).items_center().child(div().w(7).h(7).rounded(4).bg(sc(k))).child(div().text_size(12).font_weight(600).font_family(KO).text_color(sc(k)).child(`${FOLD_LABEL[k] ?? STATE[k].label} ${n}`)))))
     .child(h_flex().id(`mzs-top-${key}`).gap(7).items_center().overflow_hidden().rounded(3).cursor_pointer().tooltip(tipText("누르면 터미널 열기")).hover((s) => s.bg(NEON + "1f")).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(top, c); })
-      .when(!!top.flag, (e) => e.child(flagBadge())).child(div().flex_1().min_w(0).truncate().text_size(13.5).font_weight(600).font_family(KO).text_color(ask ? sc("blocked") : tn("#f2f7fd")).child(top.task || top.name))
-      .child(div().flex_none().text_size(11).font_family(KO).text_color(ask ? sc("blocked") : P.muted).child(top.el || "")));
+      .when(!!top.flag, (e) => e.child(flagBadge())).child(div().flex_1().min_w(0).truncate().text_size(13.5).font_weight(600).font_family(KO).text_color(ask ? sc("blocked") : bn("#f2f7fd")).child(top.task || top.name))
+      .child(div().flex_none().text_size(11).font_family(KO).text_color(ask ? sc("blocked") : bn("#8fa4bf")).child(top.el || "")));
 };
 
 // The status panel (AGENT STATUS) as its own view: drawn again only when what it shows changed (hansol.mzBoard is written with every change). In the floor it was the
@@ -1392,33 +1392,33 @@ export class MossesPart {
       const shut = !!folded[g.space], key = String(g.space);
       body.child(h_flex().id(`mzs-h-${key}`).flex_none().h(34).gap(8).items_end().pb(5).cursor_pointer().tooltip(tipText(shut ? "펼치기" : "접기")).on_mouse_down("left", (_e, c) => c.stop_propagation())
         .on_click((_e, c) => { c.stop_propagation(); const all = { ...(shared("hansol.mzFold") ?? {}) }; if (shut) delete all[g.space]; else all[g.space] = true; setShared("hansol.mzFold", all); this.refold = true; c.notify(); }) // (refold: the panel draws itself on news only)
-        .child(cap(shut ? "▸" : "▾", NEON)).child(div().text_size(14).font_weight(600).text_color(tn("#f2f7fd")).child(String(g.space || "—"))).child(cap(`${g.rows.length} AGENTS`)).child(div().flex_1().h(1).mb(4).bg(RULE)));
+        .child(cap(shut ? "▸" : "▾", NEON)).child(div().text_size(14).font_weight(600).text_color(bn("#f2f7fd")).child(String(g.space || "—"))).child(cap(`${g.rows.length} AGENTS`, bn("#8fa4bf"))).child(div().flex_1().h(1).mb(4).bg(RULE)));
       if (shut) { body.child(foldBox(key, g.rows, open)); continue; }
       for (const r of g.rows) { const st = STATE[r.st] ?? STATE.idle, past = pastWork(hist[r.id], r.task, 2), leader = r.parent ? rows.find((x) => x.id === r.parent) : null, w0 = past[0] ? plainTask(past[0].text) : "", now0 = /^[….\s]*$/.test(w0) ? "" : w0; // (now0: a read cut right after a message's head leaves only "…")
-        body.child(h_flex().id(`mzs-${r.id}`).flex_none().ml(leader ? 16 : 0).gap(10).items_start().px(10).py(8).rounded(R_IN).bg(CARD_BG[r.st] ?? glassFill("99")).border(1).border_color(CARD_EDGE[r.st] ?? tn("#8fb4d824")).opacity(r.st === "idle" ? 0.72 : 1).when(!!r.flag, (e2) => e2.border_color(FLAG_C + "b3")).cursor_pointer()
-          .hover((s) => s.bg(tn("#15294acc")).border_color(NEON)).on_hover((hv) => { if (hv) SCENE.hot = r.id; else if (SCENE.hot === r.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(r); })
+        body.child(h_flex().id(`mzs-${r.id}`).flex_none().ml(leader ? 16 : 0).gap(10).items_start().px(10).py(8).rounded(R_IN).bg(CARD_BG[r.st] ?? bn("#0b1526") + "99").border(1).border_color(CARD_EDGE[r.st] ?? tn("#8fb4d824")).opacity(r.st === "idle" ? 0.72 : 1).when(!!r.flag, (e2) => e2.border_color(FLAG_C + "b3")).cursor_pointer()
+          .hover((s) => s.bg(bn("#15294acc")).border_color(NEON)).on_hover((hv) => { if (hv) SCENE.hot = r.id; else if (SCENE.hot === r.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(r); })
           .children([flashFx(`mzs-fx-${r.id}`, r.id, r.chg, seen, sc(r.st))].filter(Boolean))
           .child(stateBar(st.key))
           .child(v_flex().flex_1().min_w(0).gap(4)
-            .child(div().max_h(40).overflow_hidden().text_size(14).font_family(KO).font_weight(600).text_color(r.st === "blocked" ? tn("#ffd9a8") : r.st === "working" ? tn("#ffffff") : r.st === "done" ? tn("#e3f9e8") : tn("#c9d3df")).child(r.task || r.name))
+            .child(div().max_h(40).overflow_hidden().text_size(14).font_family(KO).font_weight(600).text_color(r.st === "blocked" ? bn("#ffd9a8") : r.st === "working" ? bn("#ffffff") : r.st === "done" ? bn("#e3f9e8") : bn("#c9d3df")).child(r.task || r.name))
             .child(h_flex().gap(7).items_center().overflow_hidden().when(!!r.flag, (e2) => e2.child(flagBadge())).child(r.st === "done" ? cutTag(`✓ ${st.label}`, sc(r.st), 17, KO, true) : chip(r.st === "working" ? `● ${st.label}` : st.label, sc(r.st)))
-              .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(KO).text_color(tn("#dbe6f3")).child(now0)) // 2026-12-12 user: the latest work on the state's line, all the room left ("" when only a cut mark was read)
-              .child(div().flex_none().text_size(11).font_family(KO).text_color(P.muted).child(r.el || "")))
+              .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(KO).text_color(bn("#dbe6f3")).child(now0)) // 2026-12-12 user: the latest work on the state's line, all the room left ("" when only a cut mark was read)
+              .child(div().flex_none().text_size(11).font_family(KO).text_color(bn("#8fa4bf")).child(r.el || "")))
             .child(h_flex().mt(1).pt(5).gap(8).items_center().border_t(1).border_color(tn("#8fb4d81a")) // the work before, then where it is (tab, agent, links): moved off the state's line to give the latest work its room
-              .when(!!past[1], (e2) => e2.child(div().flex_none().w(34).text_size(10.5).font_family(MONO).text_color(tn("#6d83a3")).child(hm(past[1].at)))
-                .child(div().flex_none().w(4).h(4).rounded(2).bg(past[1].done ? STATE.done.color : tn("#6d83a3"))).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(KO).text_color(tn("#9fb3cc")).child(plainTask(past[1].text)))
+              .when(!!past[1], (e2) => e2.child(div().flex_none().w(34).text_size(10.5).font_family(MONO).text_color(bn("#8fa4bf")).child(hm(past[1].at)))
+                .child(div().flex_none().w(4).h(4).rounded(2).bg(past[1].done ? STATE.done.color : tn("#6d83a3"))).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_family(KO).text_color(bn("#9fb3cc")).child(plainTask(past[1].text)))
                 .when(!!past[1].done, (e3) => e3.child(div().flex_none().text_size(10).font_family(KO).text_color(STATE.done.color).child("완료"))))
               .when(!past[1], (e2) => e2.child(div().flex_1()))
-              .child(div().flex_none().text_size(10.5).font_family(KO).text_color(tn("#b9cbe0")).child(`T${r.tab || "-"}`)).child(div().min_w(0).max_w(90).truncate().text_size(10.5).font_family(KO).text_color(P.muted).child(r.name))
+              .child(div().flex_none().text_size(10.5).font_family(KO).text_color(bn("#b9cbe0")).child(`T${r.tab || "-"}`)).child(div().min_w(0).max_w(90).truncate().text_size(10.5).font_family(KO).text_color(bn("#8fa4bf")).child(r.name))
               .when(r.helpers > 0, (e2) => e2.child(chip(`서브 ${r.helpers}`, NEON))).when(r.shells > 0, (e2) => e2.child(chip(`셸 ${r.shells}`, SHELL_C))).when(r.kids > 0, (e2) => e2.child(chip(`연계 ${r.kids}`, NEON)))
               .when(!!leader, (e2) => e2.child(chip(`↳ ${String(leader.task || leader.name).slice(0, 10)}`, NEON))))));
       }
     }
-    if (!rows.length) body.child(div().py(20).text_size(12.5).font_family(KO).text_color(P.muted).child("표시할 에이전트 없음"));
-    return glass(v_flex().id("mz-status").flex_1().min_h(0).w_full(), R_OUT).overflow_hidden().on_mouse_down("left", (_e, c2) => c2.stop_propagation())
+    if (!rows.length) body.child(div().py(20).text_size(12.5).font_family(KO).text_color(bn("#8fa4bf")).child("표시할 에이전트 없음"));
+    return glass(v_flex().id("mz-status").flex_1().min_h(0).w_full(), R_OUT, { fill: bn("#0b1526") }).overflow_hidden().on_mouse_down("left", (_e, c2) => c2.stop_propagation())
       .child(h_flex().flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(RULE)
-        .child(div().text_size(14).font_weight(600).text_color(tn("#f2f7fd")).child("AGENT STATUS")).child(cap("지금 하는 일 · 지금까지 한 일")).child(div().flex_1())
-        .child(cutTag(pad2(rows.length), P.muted, 20, MONO)))
+        .child(div().text_size(14).font_weight(600).text_color(bn("#f2f7fd")).child("AGENT STATUS")).child(cap("지금 하는 일 · 지금까지 한 일", bn("#8fa4bf"))).child(div().flex_1())
+        .child(cutTag(pad2(rows.length), bn("#8fa4bf"), 20, MONO)))
       .child(body);
   }
 

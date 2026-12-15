@@ -43,6 +43,9 @@ export const glass = (el, r = R_OUT, o = {}) => el.relative().bg(o.fill ?? glass
 export const shade = (hex, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
 // A colour of the MOSSES screens in the current theme (kept per theme: the floor asks for the same colours on every draw).
 export const tn = (hex) => { if (!TH?.tone) return hex; let v = TONED.get(hex); if (v === undefined) { v = toneOf(hex, TH); TONED.set(hex, v); } return v; };
+// 2026-12-15 (user) a colour in the default theme (Nuxt) whatever is chosen: AGENT STATUS keeps its dark plates and text, the theme changes its accents only (NEON, rims, state dots).
+const BASE_TONED = new Map();
+export const bn = (hex) => { let v = BASE_TONED.get(hex); if (v === undefined) BASE_TONED.set(hex, (v = toneOf(hex, themeFor()))); return v; };
 mzTheme();
 
 // A text's width estimate (CJK a full em, a space a third, others 0.6 em): fixed-size plates are cheaper than rows sized by their content.

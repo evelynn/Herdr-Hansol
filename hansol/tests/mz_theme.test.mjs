@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { THEMES, themeFor, toneOf } from "../mods/hansol/mosses-model.js";
+import { loadMosses } from "./mosses-load.mjs";
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const luminance = (hex) => rgb(hex).reduce((sum, value, i) => {
@@ -70,5 +71,27 @@ test("swatch colours are distinct even when a palette is monochrome", () => {
   for (const [i, a] of THEMES.entries()) for (const b of THEMES.slice(i + 1)) {
     const channels = rgb(b.neon);
     assert.ok(rgb(a.neon).some((value, index) => Math.abs(value - channels[index]) >= 50), `${a.key} / ${b.key}`);
+  }
+});
+
+// 2026-12-15 (user, 기함 지령 #34): AGENT STATUS keeps the default (Nuxt) dark plate in every theme, the theme changes its accents only; its text reads at 4.5:1 or more.
+test("AGENT STATUS: the default dark plate and readable text in every theme", async () => {
+  const { MzStatus, SHARED, LOG } = await loadMosses("MzStatus");
+  const row = (id, st, space = "One") => ({ id, st, since: 1, space, name: "n-" + id, task: "일 " + id, el: "3분", tab: 1, chg: 0, address: null });
+  const rows = ["working", "blocked", "done", "shell", "idle"].map((st, i) => row(String.fromCharCode(97 + i), st)).concat([row("w", "working", "Two"), row("v", "idle", "Two")]);
+  SHARED.set("hansol.layout", "mosses"); SHARED.set("hansol.mzBoard", { at: 1, rows }); SHARED.set("hansol.mzFold", { Two: true });
+  SHARED.set("hansol.mzHist", Object.fromEntries(rows.map((r) => [r.id, [{ at: 1, text: "앞선 일", done: true }, { at: 2, text: "그 전 일" }, { at: 3, text: "지금 일" }]])));
+  const over = (fg, bg) => fg.length < 9 ? fg : "#" + rgb(fg).map((v, i) => Math.round((v * parseInt(fg.slice(7, 9), 16) + rgb(bg)[i] * (255 - parseInt(fg.slice(7, 9), 16))) / 255).toString(16).padStart(2, "0")).join("");
+  const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const base = toneOf("#0b1526", themeFor());
+  for (const t of THEMES) {
+    SHARED.set("hansol.mzTheme", t.key); LOG.on = []; new MzStatus().render(); const els = LOG.on; LOG.on = null;
+    const plate = els.find((e) => e.id === "mz-status").did.bg[0];
+    assert.equal(over(plate, "#000000"), base, `${t.key}: the plate stays the default dark`);
+    const fills = [plate, ...els.filter((e) => /^mzs-(sum-)?[a-z]\w*$/.test(String(e.id)) && e.did.bg).map((e) => over(e.did.bg[0], plate))];
+    const inks = [...new Set(els.filter((e) => e.text.length && e.did.text_color).map((e) => e.did.text_color[0]))];
+    assert.ok(fills.length >= 5 && inks.length >= 8, `${t.key}: cards ${fills.length}, text colours ${inks.length}`);
+    const low = inks.flatMap((ink) => fills.filter((bg) => ratio(over(ink, bg), bg) < 4.5).map((bg) => `${ink} on ${bg} ${ratio(over(ink, bg), bg).toFixed(2)}:1`));
+    assert.deepEqual(low, [], t.key);
   }
 });
