@@ -19,7 +19,7 @@ export function orderPlan(units, picks, flagId, text, title, told, no) {
   if (!to.length) return { sends: [], held: [], error: "대상을 고르세요" };
   const crew = flag ? fleet.filter((a) => picks?.has(a.id) && a.id !== flag.id) : [];
   const body = flag ? followUp(crew, order, told, no) : order; // the flagship has its role apart (flagship-role.md)
-  return { sends: to.filter((a) => a.status !== "blocked").map((a) => ({ id: a.id, address: a.address, text: body })), held: to.filter((a) => a.status === "blocked"), error: null, crew: crew.map((a) => a.address) };
+  return { sends: to.filter((a) => a.status !== "blocked").map((a) => ({ id: a.id, address: a.address, text: body })), held: to.filter((a) => a.status === "blocked"), error: null, crew: crew.map((a) => a.address), body };
 }
 
 /** A later order to a flagship on duty (2026-12-12, user: no repeated prompt text): the order alone, plus its crew's change since told (the addresses it was last given). */

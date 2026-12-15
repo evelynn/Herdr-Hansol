@@ -4,6 +4,7 @@ import { exec, shared } from "herdr";
 import { answeredNow } from "./approve.js";
 import { shellWaiting } from "./ui-rules.js";
 import { MZ_PAL } from "./mz-ui.js";
+import { cacheGet } from "./mosses-model.js";
 
 /** hc send, every one of the mod's (2026-12-16 #44). Not hc(), which the App stops at 30 s: hc send types the text only once its wait is over (a person's draft in the box: 60 s after the last key; a claude
  *  just started), so a stopped one was lost. 10 min: the App's longest. */
@@ -119,10 +120,11 @@ export function activityLabel(a) {
   return chars.length > 10 ? chars.slice(0, 9).join("") + "…" : text;
 }
 // The same text uncut ("" when there is nothing to say: only the tool's own name): the MOSSES cards and the terminal window's head have the room for it.
-export function activityText(a) {
-  const title = String(a?.activity || a?.title || "").trim().replace(/\s+/g, " ");
+const ACTIVITY = new Map();
+export function activityText(a) { const raw = String(a?.activity || a?.title || ""); return cacheGet(ACTIVITY, raw, () => { // (kept: asked some 50 times in a draw of the floor)
+  const title = raw.trim().replace(/\s+/g, " ");
   return title && !/^(?:codex|claude(?: code)?|atlas(?:[ -]?(?:code|tui))?|opencode|cursor|powershell|pwsh|bash|shell|terminal)$/i.test(title) ? title : "";
-}
+}, 400); }
 
 export const dot = (color, size = 7) => div().size(size).rounded(size).bg(color).flex_none();
 export const chip = (color, size = 8) => div().size(size).rounded(2).bg(color).flex_none();

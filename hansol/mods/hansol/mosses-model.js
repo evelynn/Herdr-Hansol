@@ -196,7 +196,8 @@ export const tipW = (s) => [...String(s)].reduce((n, ch) => n + (ch.codePointAt(
 const tipLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), tipFit = (list, w) => { let n = 0, i = 0; while (i < list.length && (n += tipW(list[i])) <= w) i++; return i; };
 const tipCut = (s, w) => { const t = tipLine(s), c = [...t]; return tipW(t) <= w ? t : c.slice(0, tipFit(c, w - tipW("…"))).join("").trimEnd() + "…"; };
 /** Its lines, each cut to fit. A line may be [name, state, ...]: then only the name is cut. */
-export const tipText = (...lines) => lines.flatMap((l) => (Array.isArray(l) ? [l] : String(l ?? "").split("\n")))
+export const tipText = (...lines) => cacheGet(TIPS, JSON.stringify(lines), () => tipMake(lines), 400); // (2026-12-16 the same few words at every draw, measured letter by letter: 3 to 9 ms of the floor's)
+const TIPS = new Map(), tipMake = (lines) => lines.flatMap((l) => (Array.isArray(l) ? [l] : String(l ?? "").split("\n")))
   .map((l) => { if (!Array.isArray(l)) return tipCut(l, TIP_W); const rest = l.slice(1).map(tipLine).filter(Boolean).map((t) => " · " + t).join(""); return tipCut(tipCut(l[0], Math.max(6, TIP_W - tipW(rest))) + rest, TIP_W); }).filter(Boolean).slice(0, 2).join("\n");
 /** A path or an address on one line: its end stays, the middle goes. */
 export const tipPath = (p, w = TIP_W) => { const t = tipLine(p), c = [...t]; if (tipW(t) <= w) return t; const head = c.slice(0, tipFit(c, w / 4)), room = w - tipW(head.join("") + "…"), back = [...c].reverse(); return head.join("") + "…" + back.slice(0, tipFit(back, room)).reverse().join(""); };

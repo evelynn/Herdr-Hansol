@@ -55,9 +55,10 @@ test("the neon's paths: all built in the first lap at the clock's ticks, none af
   const { MzMoons, SCENE, beat, neonPaths, NEON_LAP, NEON_MS } = await loadMosses("MzMoons", "SCENE", "beat", "neonPaths", "NEON_LAP", "NEON_MS"), real = Date.now, v = new MzMoons(); let clock = 1800000000000, tick, draws = 0; Date.now = () => clock;
   try { Object.assign(SCENE, { on: true, w: 1000, h: 900, fxUntil: 0, bodies: [], flagSpots: [{ id: "f", ship: 0, x: 200, y: 200, k: 0.96, st: "working", at: 0 }] });
     beat(v, { timer: { every: (_ms, f) => { tick = f; } } }, () => NEON_MS); const go = (ms, late) => { for (const end = clock + ms; clock < end; clock += 16 + late(clock)) tick({ notify: () => { draws++; v.draw(); } }); };
-    go(NEON_LAP + 100, () => 0); const first = [...neonPaths.at]; assert.equal(first.length, NEON_LAP / NEON_MS); assert.ok(first.every(Boolean), "every step"); draws = 0; go(NEON_LAP * 20, (t) => t % 7); // (a timer a little late each time)
-    assert.ok(draws > 700, draws + " draws"); assert.equal(neonPaths.at.length, first.length); first.forEach((p, i) => assert.equal(neonPaths.at[i], p, "the same paths"));
-    SCENE.flagSpots = [{ ...SCENE.flagSpots[0], x: 260 }]; v.draw(); assert.equal(neonPaths.at.filter(Boolean).length, 1, "moved: from the beginning");
+    go(NEON_LAP + 100, () => 0); const at = () => [...neonPaths.values()].at(-1), first = [...at()]; assert.equal(first.length, NEON_LAP / NEON_MS); assert.ok(first.every(Boolean), "every step"); draws = 0; go(NEON_LAP * 20, (t) => t % 7); // (a timer a little late each time)
+    assert.ok(draws > 700, draws + " draws"); assert.equal(at().length, first.length); first.forEach((p, i) => assert.equal(at()[i], p, "the same paths"));
+    const one = SCENE.flagSpots[0]; SCENE.flagSpots = [one, { ...one, id: "g", ship: 1, x: 500 }]; v.draw(); assert.equal(at().filter(Boolean).length, 1, "another at work: its own"); assert.ok(first.every((p, i) => [...neonPaths.values()][0][i] === p), "the first ship's are kept");
+    SCENE.flagSpots = [{ ...one, x: 260 }]; v.draw(); assert.equal(at().filter(Boolean).length, 1, "moved: from the beginning"); for (let x = 300; x < 330; x++) { SCENE.flagSpots = [{ ...one, x }]; v.draw(); } assert.equal(neonPaths.size, 8, "not more and more");
   } finally { Date.now = real; }
 });
 

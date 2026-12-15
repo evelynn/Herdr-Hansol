@@ -117,7 +117,18 @@ export const unifiedTitle = (title) => String(title ?? "").replace(/^\s*\[통합
 
 /** A flagship's progress: orders it got, and those done = sent before its last combined report arrived (one report covers every order before it). */
 // 2026-12-12 an order is done: by itself (its flagship and crew done or idle for END_QUIET_MS since after it: o.endAt, stamped by stampEnds), by a combined report after it (lastAt), or by hand (o.mark "done"). o.mark "keep": put away, out of the list.
-export const orderDone = (o, lastAt) => o?.mark !== "open" && (o?.mark === "done" || o?.endAt != null || (!!lastAt && (o?.at ?? 0) <= lastAt)); // mark "open": back in progress by hand (over an automatic end)
+export const orderDone = (o, lastAt) => o?.mark !== "open" && (o?.mark === "done" || o?.endAt != null || (!undelivered(o) && !!lastAt && (o?.at ?? 0) <= lastAt)); // mark "open": back in progress by hand (over an automatic end)
+/** 2026-12-16 An order not known to have reached its flagship (mz-deliver.js o.sent): no quiet team and no later report ends it. One from before that has no o.sent. */
+export const undelivered = (o) => !!o?.sent && o.sent.st !== "ok";
+export const RESENDS = 3;
+/** What its line says of that, or null. bad: it failed (not in progress). */
+export function sentMark(o) {
+  if (!undelivered(o)) return null; const s = o.sent;
+  if (s.st === "failed" || s.st === "unsure") return { bad: true, text: s.unsure ? "전달 실패(확인 필요)" : "전달 실패", why: s.why };
+  if (s.hold && s.st === "wait") return { bad: false, text: "승인 대기가 끝나면 보냄", why: null };
+  if (s.st === "retry" || s.n > 0) return { bad: true, text: `전달 실패 · 다시 보내는 중 (${Math.min(RESENDS, s.st === "retry" ? s.n + 1 : s.n)}/${RESENDS})`, why: s.why };
+  return { bad: false, text: "보내는 중", why: null };
+}
 export function orderProgress(orders, unified) { const lastAt = Math.max(0, ...(unified ?? []).map((r) => r.at ?? 0)), list = (orders ?? []).filter((o) => o.mark !== "keep"); return { got: list.length, done: list.filter((o) => orderDone(o, lastAt)).length, lastAt: lastAt || null }; }
 export const END_QUIET_MS = 120000; // the team quiet this long before its orders count as done (a flagship idles while its crew works)
 /** team: the flagship and its mission's crew, each { state (a key of STATES), since (ms: the app's first look at that state) }. When all are done / idle,
@@ -130,7 +141,7 @@ export function teamCalm(team, now, quiet = END_QUIET_MS) {
 /** The orders sent before the team went quiet, not ended yet, end then (o.endAt; the older o.end, stamped by the flagship alone, is no longer read). The new list, or null when none changes. */
 export function stampEnds(orders, team, now, quiet = END_QUIET_MS) {
   const at = teamCalm(team, now, quiet); if (at == null) return null;
-  let hit = false; const out = (orders ?? []).map((o) => (o.endAt == null && (o.at ?? 0) < at ? ((hit = true), { ...o, endAt: at }) : o));
+  let hit = false; const out = (orders ?? []).map((o) => (o.endAt == null && !undelivered(o) && (o.at ?? 0) < at ? ((hit = true), { ...o, endAt: at }) : o));
   return hit ? out : null;
 }
 /** 2026-12-15 The orders a flagship says are done (the label mz.done.<n> on its terminal: units' labels) end now, each alone, whatever it still works on. The new list, or null when none changes. */

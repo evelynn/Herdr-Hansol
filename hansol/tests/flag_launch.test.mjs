@@ -78,7 +78,7 @@ test("orders given while it starts: no second flagship, sent once it has taken t
     w.part.mzOrder(w.system("Alpha"), new Set(["app:Alpha1"]), null, w.cx, null, "직접 지시"); await w.run(1);
     assert.deepEqual(w.SENDS.map((s) => s[0]), ["Alpha1"]);
     a.status = "working"; await w.run(4);
-    assert.deepEqual(w.SENDS.slice(1), [["tNew", "[기함 지령 #2] 둘째 지령 ⏎ [기함 지령 #3] 셋째 지령"]], "the two, in order; the first went with the launch");
+    assert.deepEqual(w.SENDS.slice(1), [["tNew", "[기함 지령 #2] 둘째 지령"], ["tNew", "[기함 지령 #3] 셋째 지령"]], "the two, in order; the first went with the launch");
     assert.equal(w.SHARED.get("hansol.mzOrders")["app:Alpha"].length, 3, "each kept in the order list");
   } finally { w.end(); }
 });

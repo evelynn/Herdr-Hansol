@@ -14,15 +14,16 @@ import { setShared, shared, notify, hc, window as herdrWindow, openOverlay, clos
 import { P, stateOf, blockedText, platform, STATE, activityText, needsDecision, sendText } from "./common.js";
 import { openTerminalWindow, openReportWindow, closeReportWindow, reportOn, selectWindow, REPORT } from "./terminal-window.js";
 import { PANEL_STRIP_W } from "./panel.js";
-import { NEON, FLAG_C, FLAG_INK, RULE, WIN_BG, tn, bn, mzTheme, glass, glassFill, glassRim, sheen, shade, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag, shape, SHAPES, appear, firstDraw } from "./mz-ui.js";
+import { NEON, FLAG_C, FLAG_INK, RULE, WIN_BG, tn, bn, mzTheme, glass, glassFill, glassRim, sheen, shade, R_OUT, R_IN, WORK, textW, cutBox, cutRow, cutPlate, cutTag, shape, built, SHAPES, appear, firstDraw } from "./mz-ui.js";
 import { icon } from "./icons.js";
-import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, orbitGroups, warpVeil, clusterRooms, clusterDrop, pushWork, pastWork, sameWork, STATION_W, STATION_H, carrierK, carrierNarrow, carrierBox, overPlate, foldSummary, bandFit, tipText } from "./mosses-model.js";
+import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, orbitGroups, warpVeil, clusterRooms, clusterDrop, pushWork, pastWork, sameWork, STATION_W, STATION_H, carrierK, carrierNarrow, carrierBox, overPlate, foldSummary, bandFit, tipText, cacheGet } from "./mosses-model.js";
 import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 import { SHIP_LINES } from "./mosses-ships.js";
 import { carrierArt, carrierWarm } from "./mz-carrier-art.js";
 import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
-import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, sendFailed, LONG_ORDER } from "./mz-command.js";
-import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, orderProgress, stampEnds, ackOrders, nextOrderNo, markOrder, orderView, enterOut, lastSentSys, clampBox } from "./mz-report.js";
+import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, LONG_ORDER } from "./mz-command.js";
+import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, orderProgress, stampEnds, ackOrders, nextOrderNo, markOrder, orderView, sentMark, enterOut, lastSentSys, clampBox } from "./mz-report.js";
+import { deliverTick, joined, launchLost } from "./mz-deliver.js";
 import { endAgent } from "./actions.js";
 import { watchDraw } from "./ui-log.js";
 
@@ -55,7 +56,7 @@ const crewToggle = (key, id) => { const all = { ...(shared("hansol.mzCrewOff") ?
 const mainLog = (w, avail, text, nRep) => { const used = 18 + 6 + 18 + 4 + textW(text, 10.5) + (nRep ? 6 + textW(`REPORT ${pad2(nRep)}`, 10) + 16 : 0), full = "MOSSES · 메인시스템", row = w >= 180;
   const title = used + textW(full, 10.5) <= (row ? w : Math.min(316, avail)) ? full : "MOSSES"; return { title, w: Math.ceil(Math.max(row ? w : 200, used + textW(title, 10.5))) }; };
 const flagBadge = () => h_flex().flex_none().h(16).px(5).gap(3).items_center().rounded(3).bg(FLAG_C).child(icon("crown", 10, FLAG_INK)).child(div().text_size(10.5).font_weight(700).font_family(KO).text_color(FLAG_INK).child("기함"));
-const setFlag = (sys, id) => { const so = id == null ? ORDER.floor?.mzPends().find((x) => x.key === sys.key) : null; if (so) { if (so.brief || so.more?.length) ORDER.floor.mzLog(`대기 지령 취소 · ${so.pend}`, ROSE); so.pend = null; so.backAt = Date.now(); } // (put down while it starts: what waits for it is not sent; its first order went with the launch)
+const setFlag = (sys, id) => { const so = id == null ? ORDER.floor?.mzPends().find((x) => x.key === sys.key) : null; if (so) { if (so.long || so.more) ORDER.floor.mzLog(`대기 지령 취소 · ${so.pend}`, ROSE); so.pend = null; so.backAt = Date.now(); } // (put down while it starts: what waits for it is not sent; its first order went with the launch)
   setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [sys.key]: id }); const a = sys.units.find((u) => u.id === id); ORDER.floor?.mzLog(a ? `기함 지정 · ${nameOf(a)}` : "기함 해제", FLAG_C); };
 /** The report to show first: the newest unread one (of the system sys, when given), else the newest. */
 // The reports the person can read: the combined ones (2026-12-15: the tab, the badge and the list count the same). The one to show first: the newest unread, else the newest.
@@ -106,7 +107,7 @@ const plainTask = (v) => { const raw = String(v ?? ""), m0 = raw.match(/^\s*<hc 
   const s = m0 ? raw.slice(m0[0].length).replace(/<\/hc>\s*$/, "") : raw, b = s.replace(/^\s*\[기함[^\]]*(\]\s*|$)/, ""), l1 = (b.split("\n").find((l) => l.trim()) ?? "").trim();
   return l1 || (b !== s ? "기함 지시 받음" : who ? `교신 수신 · ${who}` : raw.trim()); }; // (nothing after the head: say what it is)
 const taskOf = (a) => { const t = a.status === "blocked" ? String(blockedText(a) ?? "") : ""; const v = plainTask(t || activityText(a)); return v === nameOf(a) ? "" : v; };
-const paint = (path, bg) => globalThis.window.paint_path(path.build(), bg);
+const paint = (path, bg) => globalThis.window.paint_path(built(path), bg);
 const glowKey = (st) => (["working", "blocked", "done", "idle", "shell"].includes(st.key) ? st.key : "idle");
 // ellipses (an orbit seen at an angle) into one path: list of [cx, cy, rx, ry]
 function ellipses(list, dash) {
@@ -210,22 +211,22 @@ function flagSprite(n, k, st = "idle", hot = false) {
   return el.opacity(st === "idle" ? 0.6 : 1);
 }
 // 2026-12-15 (user: "외곽선을 따라 회전하는 푸른 네온", not its engines) a flagship at work: its outline faint, a light with a fading tail running along it, a lap in NEON_LAP.
-// The App's own loops only swing between two values, so MzMoons draws it, NEON_MS apart (about 17 a second). All the ships' tails are one path a band: more ships, hardly more drawing.
+// The App's own loops only swing between two values, so MzMoons draws it, NEON_MS apart (about 17 a second). Each ship's tail is its own paths.
 const NEON_LAP = 2400, NEON_MS = 60, NEON_TAIL = 0.42, NEON_BANDS = 8;
 /** The points of the closed line from a to b (laps, a < b; any lap). */
 const lapPart = (line, a, b) => { const N = line.length, at = (q) => { const i = Math.floor(q), f = q - i, p = line[((i % N) + N) % N], r = line[(((i + 1) % N) + N) % N]; return [p[0] + (r[0] - p[0]) * f, p[1] + (r[1] - p[1]) * f]; };
   const out = [at(a * N)]; for (let i = Math.floor(a * N + 0.01) + 1; i < b * N - 0.01; i++) out.push(at(i)); out.push(at(b * N)); return out; };
-const NEON_STEP = NEON_MS, neonPaths = { key: null, at: [] }; // the lights' paths, kept for each step of the lap while the ships stand still: the steps it is drawn at, so after one lap none is built again (2026-12-15 measured: building them took twice the whole rest of this view's draw)
+const NEON_STEP = NEON_MS, neonPaths = new Map(); // a ship's lights' paths, kept for each step of the lap while it stands still (2026-12-16 each ship its own: kept as one, a ship starting or ending its work had all of them built again, at twice a draw's time for a whole lap): the steps it is drawn at, so after one lap none is built again (2026-12-15 measured: building them took twice the whole rest of this view's draw)
 function shipNeon(el, ships, ms) {
   const c = sc("working"), white = tn("#f2f7fd"), box = ships.map((f) => { const [W, H] = shipBox(f.ship, f.k); return { line: SHIP_LINES[f.ship], W, H, kx: W / SHIP_W, ky: H / SHIP_HS[f.ship], x: f.x - W / 2, y: f.y - H / 2 }; });
   ships.forEach((f, i) => { const { line, W, H, kx, ky, x, y } = box[i], P = Math.ceil(SHIP_PAD * Math.max(kx, ky));
     el.child(globalThis.window.paint_path(shape(`ship-line|${f.ship}|${W}|${H}`, () => PathBuilder.stroke(1.2).add_polygon(line.map(([u, v]) => [P + u * kx, P + v * ky]), true)), c + "59").absolute().left(x - P).top(y - P).w(W + P * 2).h(H + P * 2)); });
-  const key = ships.map((f) => [f.ship, f.x, f.y, f.k]).join("|"), n = Math.floor((ms % NEON_LAP) / NEON_STEP), head = (n * NEON_STEP) / NEON_LAP; if (neonPaths.key !== key) { neonPaths.key = key; neonPaths.at = []; }
-  const run = (from, to, w) => box.reduce((b, { line, kx, ky, x, y }) => b.add_polygon(lapPart(line, head - to, head - from).map(([u, v]) => [x + u * kx, y + v * ky]), false), PathBuilder.stroke(w)).build();
-  const dot = (r, k) => box.reduce((b, { line, kx, ky, x, y }) => { const [u, v] = lapPart(line, head, head)[0]; return b.add_polygon(circle(x + u * kx, y + v * ky, r, k), true); }, PathBuilder.fill()).build();
-  const p = (neonPaths.at[n] ??= { glow: [0.2, 0.11].map((to) => run(0, to, 8)), halo: dot(5.5, 16), bands: Array.from({ length: NEON_BANDS }, (_, i) => run((i / NEON_BANDS) * NEON_TAIL, ((i + 1) / NEON_BANDS) * NEON_TAIL, 3)), core: [0.1, 0.06, 0.03].map((to) => run(0, to, 2.4)), tip: dot(2, 12) }); // (glow, core: laid over one another, so they fade toward the tail)
-  const put = (path, colour) => el.child(globalThis.window.paint_path(path, colour).absolute().inset_0());
-  for (const q of p.glow) put(q, c + alpha(0.16)); put(p.halo, c + alpha(0.3)); p.bands.forEach((q, i) => put(q, c + alpha((1 - i / NEON_BANDS) ** 1.2))); for (const q of p.core) put(q, white + alpha(0.45)); put(p.tip, white);
+  const n = Math.floor((ms % NEON_LAP) / NEON_STEP), head = (n * NEON_STEP) / NEON_LAP, put = (path, colour) => el.child(globalThis.window.paint_path(path, colour).absolute().inset_0());
+  ships.forEach((f, i) => { const { line, kx, ky, x, y } = box[i], at = cacheGet(neonPaths, [f.ship, f.x, f.y, f.k].join("|"), () => [], 8); // (8: seven ships and one that moved; more would only be more for the engine to look through)
+  const run = (from, to, w) => built(PathBuilder.stroke(w).add_polygon(lapPart(line, head - to, head - from).map(([u, v]) => [x + u * kx, y + v * ky]), false));
+  const dot = (r, k) => { const [u, v] = lapPart(line, head, head)[0]; return built(PathBuilder.fill().add_polygon(circle(x + u * kx, y + v * ky, r, k), true)); };
+  const p = (at[n] ??= { glow: [0.2, 0.11].map((to) => run(0, to, 8)), halo: dot(5.5, 16), bands: Array.from({ length: NEON_BANDS }, (_, i) => run((i / NEON_BANDS) * NEON_TAIL, ((i + 1) / NEON_BANDS) * NEON_TAIL, 3)), core: [0.1, 0.06, 0.03].map((to) => run(0, to, 2.4)), tip: dot(2, 12) }); // (glow, core: laid over one another, so they fade toward the tail)
+  for (const q of p.glow) put(q, c + alpha(0.16)); put(p.halo, c + alpha(0.3)); p.bands.forEach((q, i) => put(q, c + alpha((1 - i / NEON_BANDS) ** 1.2))); for (const q of p.core) put(q, white + alpha(0.45)); put(p.tip, white); });
 }
 // A beam from -> to (agent ids, or CARRIER: the carrier's nose), drawn by MzOrbit for BEAM_MS (60 a second meanwhile).
 // 2026-12-15 an order going out (user), once, FIRE_MS (x slow: the review pictures), drawn by MzOrbit with mz-fire.js: to the flagship, or with none to each satellite (direct); neither: a flagship launched.
@@ -261,9 +262,9 @@ const moonAt = (b, t, ms) => { const q = b.phase + SCENE.yaw + (t / b.period) * 
   }
   const born = b.born ? clamp01((ms - b.born - FLY_MS) / FX_MS) : 1, grow = born < 1 ? 1 + 0.3 * Math.sin(Math.PI * born) : 1; // caught: a short swell as it settles into the orbit
   return { q, s, x, y, born, rr: (b.z / 2) * (1 + 0.16 * s) * grow }; };
-// Redraws on its own clock (wait(t) ms apart), never while hidden; a draw the App stopped is tried again after 100 ms.
+// Redraws on its own clock (wait(t) ms apart), never while hidden; a draw the App stopped is tried again at once (its notice stands till then), one stopped again within a second after 120 ms.
 const SAME_TICK = (t, last, ms) => Math.floor(t / ms) === Math.floor(last / ms);
-const beat = (view, cx, wait) => { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false || SAME_TICK(t, last, view.drawing ? 120 : wait(t))) return; last = t; c.notify(); }); }; // 2026-12-15 every redraw of a view redraws the whole window (AGENTS.md): the views' beats fall on one clock's ticks (40, 60, 80, 120, 240 ms), so theirs come together
+const beat = (view, cx, wait) => { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false) return; if (view.drawing && t - (view.againAt ?? 0) > 1000) view.againAt = t; else if (SAME_TICK(t, last, view.drawing ? 120 : wait(t))) return; last = t; c.notify(); }); }; // 2026-12-15 every redraw of a view redraws the whole window (AGENTS.md): the views' beats fall on one clock's ticks (40, 60, 80, 120, 240 ms), so theirs come together
 // (hansol.mosses:stat: ms = the time drawn; cut = draws the App stopped over its render limit, shown as "interrupted": they never reach their end)
 const timed = (view, draw) => { mzTheme(); const t0 = Date.now(); if (view.drawing) SCENE.cut = (SCENE.cut ?? 0) + 1; view.drawing = true; const el = watchDraw(view, view.constructor.name, draw); view.drawing = false; SCENE.ms = (SCENE.ms ?? 0) + Date.now() - t0; return el; };
 
@@ -292,7 +293,7 @@ class MzMoons extends View {
   }
   /** The moons at ms: { step: the time till they are worth drawing again, list: [path, colour], acts: what turns round them (act) }. */
   moons(ms) {
-    const list = [], acts = [], put = (b, colour) => list.push([b.build(), colour]), fx = (SCENE.fx ?? 0) > ms, B = SCENE.bodies; orbitReach();
+    const list = [], acts = [], put = (b, colour) => list.push([built(b), colour]), fx = (SCENE.fx ?? 0) > ms, B = SCENE.bodies; orbitReach();
     const discs = MOON_C.map(() => ({ dark: null, lit: null, craters: null, far: null })); let mark = null, fast = 0;
     for (const b of SCENE.bodies) {
       const { s, x, y, rr } = moonAt(b, ms / 1000, ms); fast = Math.max(fast, (b.ar * 2 * Math.PI) / b.period);
@@ -386,7 +387,7 @@ class MzOrbit extends View {
       el.child(div().absolute().left(x - W2 / 2).top(y - H2 / 2).w(W2).h(H2).child(flagSprite(f.ship, k, sk, SCENE.hot === f.id))); // (hover: its neon picture)
     }
     { const on = (SCENE.sorties ?? []).filter((so) => !so.backAt && so.flag && at.get(so.flag)), c0 = SCENE.carrier; // 2026-12-12 the chain of command while a mission runs: carrier -> flagship -> crew (gone when the mission ends)
-      const ways = c0 ? on.map((so) => [c0, at.get(so.flag)]) : [], key = ways.join("|"); if (SCENE.ways?.key !== key) SCENE.ways = { key, path: lines(ways).build() }; // (both ends stand still: the path is kept)
+      const ways = c0 ? on.map((so) => [c0, at.get(so.flag)]) : [], key = ways.join("|"); if (SCENE.ways?.key !== key) SCENE.ways = { key, path: built(lines(ways)) }; // (both ends stand still: the path is kept)
       if (ways.length) el.child(globalThis.window.paint_path(SCENE.ways.path, NEON + LINK).absolute().inset_0());
       const crew = on.flatMap((so) => so.crew.filter((id) => at.get(id) && (!rests(id) || so.flow.some((e) => e.from === so.flag && e.to === id && ms - e.at < ORDERED_MS))).map((id) => [at.get(so.flag), at.get(id)]));
       if (crew.length) put(lines(crew), FLAG_C + LINK);
@@ -433,6 +434,13 @@ const foldBox = (key, rows, open) => {
       .when(!!top.flag, (e) => e.child(flagBadge())).child(div().flex_1().min_w(0).truncate().text_size(13.5).font_weight(600).font_family(KO).text_color(ask ? sc("blocked") : bn("#f2f7fd")).child(top.task || top.name))
       .child(div().flex_none().text_size(11).font_family(KO).text_color(ask ? sc("blocked") : bn("#8fa4bf")).child(top.el || "")));
 };
+
+// What the floor's scene is made of (mzScene: the planets, the names, the plates), as its own view: the largest part of a floor's draw, made right after it (SCENE.els: what to make, new at each of them).
+class MzScene extends View {
+  init(_p, cx) { beat(this, cx, () => SCENE.els !== this.els ? 15 : Infinity); }
+  render() { return timed(this, () => { const els = SCENE.els, el = div().absolute().left(0).top(0).w(SCENE.w).h(SCENE.h).children((els ?? []).map((make) => make()));
+    if (els && els === this.els) SCENE.asked = true; this.els = els; return el; }); } // (the same again: a press on it asked (its cx is this view's, not the floor's): the floor is to draw, at its next tick)
+}
 
 // The status panel (AGENT STATUS) as its own view: drawn again only when what it shows changed (hansol.mzBoard is written with every change). In the floor it was the
 // largest part of each draw, and the floor's draws were stopped there ("mz-inbox" in render-slow.jsonl, 2026-12-03).
@@ -492,6 +500,7 @@ export class MossesPart {
   mzStartTimer(cx) {
     try { this.mzOrbit = cx.new(MzOrbit); } catch (e) { this.mzOrbit = null; }
     try { this.mzMoons = cx.new(MzMoons); } catch (e) { this.mzMoons = null; }
+    try { this.mzSceneV = cx.new(MzScene); } catch (e) { this.mzSceneV = null; }
     try { this.mzMain = cx.new(MzMain); } catch (e) { this.mzMain = null; }
     try { this.mzStatus = cx.new(MzStatus); } catch (e) { this.mzStatus = null; }
     try { this.mzWarp = cx.new(MzWarp); } catch (e) { this.mzWarp = null; }
@@ -501,7 +510,8 @@ export class MossesPart {
       const m = this.mz;
       if (!m || !this.isMosses() || shared("hansol.view") === "board") { SCENE.on = false; return; } // (the board shows no floor: nothing to move, the orbits' view stops too)
       const now = Date.now();
-      if (globalThis.__hudPhase && now - globalThis.__hudPhase.t > 150) { c.notify(); return; } // the App stopped the floor's last draw (office.js ph): once more, do not wait for the next change
+      const cut = globalThis.__hudPhase, again = cut && now - (m.againAt ?? 0) > 1000; if (again) m.againAt = now;
+      if (SCENE.asked || again || (cut && now - cut.t > 150)) { SCENE.asked = false; c.notify(); return; } // the App stopped the floor's last draw (office.js ph; no timer runs within a draw): once more at once, one stopped again within a second after 150 ms
       if (MAIN.at != null && now - MAIN.at < ENTER_MS) return; // (the middle picture's entrance: the floor waits, it would hold up its pictures)
       if (now < m.busyUntil) { c.notify(); return; }
       if (now - m.slowAt >= SLOW_MS) { m.slowAt = now; c.notify(); }
@@ -752,7 +762,7 @@ export class MossesPart {
         if (text && !sameWork(last?.text, text)) { pushWork(h, text, now); dirty = true; } // (a work coming back moves to the end: the 8 kept are all different)
         else if (a.status === "done" && last && !last.done) { last.done = now; dirty = true; } }
       for (const id of Object.keys(hist)) if (!byId.has(id) && now - (hist[id][hist[id].length - 1]?.at ?? 0) > 86400000) { delete hist[id]; dirty = true; }
-      const sa = (m.stAt ??= new Map()); for (const a of units) { const k = stateOf(a).key, o = sa.get(a.id); if (!o) sa.set(a.id, { k, at: 0 }); else if (o.k !== k) { sa.set(a.id, { k, at: now }); this.mzBusy(1800); } } // (first seen: no glow)
+      const sa = (m.stAt ??= new Map()); for (const a of units) { const k = stateOf(a).key, o = sa.get(a.id); if (!o) sa.set(a.id, { k, at: 0 }); else if (o.k !== k) { sa.set(a.id, { k, at: now }); this.mzBusy(200); } } // (first seen: no glow)
       const duty = new Set(Object.values(shared("hansol.mzFlag") ?? {})), pends = this.mzPends(), rows = units.map((a) => ({ chg: sa.get(a.id)?.at ?? 0, id: a.id, address: a.source === "app" ? a.address ?? null : null, name: nameOf(a), space: String(a.island_title ?? a.space ?? ""), tab: a.tab ?? null, st: stateOf(a).key, since: a.since ?? 0, task: taskOf(a), el: this.elapsedText?.(a) ?? "",
         helpers: Number(a.helpers) || 0, shells: Number(a.shells) || 0, parent: a.parent_id ?? null, kids: units.filter((x) => x.parent_id === a.id).length, flag: duty.has(a.id) || pends.some((so) => launchedAs(so, a)) })), key = JSON.stringify(rows); m.rows = rows;
       if (dirty || key !== m.boardKey) { m.boardKey = key; const copy = JSON.parse(JSON.stringify(hist)); cx.timer.after(0, () => { setShared("hansol.mzBoard", { at: Date.now(), rows }); if (dirty) setShared("hansol.mzHist", copy); }); } }
@@ -836,7 +846,7 @@ export class MossesPart {
       for (const e of msgs) { if (last != null && e.at > last) { mzBeam(e.from, e.to, NEON, now);
         for (const so of m.sorties?.values() ?? []) if (so.flag && (e.from === so.flag || e.to === so.flag) && !so.backAt) { so.flow.push({ from: e.from, to: e.to, at: e.at }); if (so.flow.length > 40) so.flow.shift(); const mate = e.from === so.flag ? e.to : e.from; if (!so.crew.includes(mate)) so.crew.push(mate); if (e.to === so.flag) setShared("hansol.mzQuiet", { ...(shared("hansol.mzQuiet") ?? {}), [mate]: false }); } } // the flagship and its crew, both ways: the 기함 지령 window's 교신 log and the lines
         top = Math.max(top, e.at); } m.msgAt = top; }
-    { const key = [...(m.sorties ?? [])].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.more?.length ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; const all = Object.fromEntries(m.sorties ?? []); cx.timer.after(0, () => setShared("hansol.mzSorties", all)); } } // (saved when a mission changes)
+    { const key = [...(m.sorties ?? [])].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.more ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; const all = Object.fromEntries(m.sorties ?? []); cx.timer.after(0, () => setShared("hansol.mzSorties", all)); } } // (saved when a mission changes)
     for (const [k, so] of m.sorties ?? []) { // 2026-12-12 the double flies back once every satellite it ordered has reported (m.ordered), and is gone after the flight
       { const busy = [so.flag, ...so.crew].some((id) => { const a = id && byId.get(id); return !!a && ["working", "blocked"].includes(stateOf(a).key); }); if (busy) so.calm = null; else so.calm ??= now; } // 2026-12-12 the mission lasts while its flagship or any of its crew works (the flagship rests between its turns)
       if (!so.backAt && !so.pend && so.ids.every((id) => !m.ordered?.has(id)) && so.calm && now - so.calm > 15000) { so.backAt = now; this.mzBusy(SORTIE_MS + 200); this.mzLog(`기함 보고 · ${so.title} · 지시 ${so.flow.filter((f) => f.from === so.flag).length} · 회신 ${so.flow.filter((f) => f.to === so.flag).length}`, STATE.done.color);
@@ -957,7 +967,7 @@ export class MossesPart {
       const said = String(text ?? input?.value() ?? "").trim(), no = flag ? nextOrderNo(shared("hansol.mzOrders")) : null;
       const plan = orderPlan(cur.units.map((a) => ({ ...a, task: taskOf(a) })), picks, flag?.id, said, cur.title, flag ? TOLD.get(flag.id) : null, no);
       if (fresh && plan.sends.length) plan.sends[0].text = briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd }, no); // as at launch (mzOrderFleet)
-      if (flag && plan.sends.length) TOLD.set(flag.id, plan.crew); // what the flagship knows of its crew: the next order says only what changed
+      if (flag && !plan.error) TOLD.set(flag.id, plan.crew); // what the flagship knows of its crew: the next order says only what changed
       if (plan.error) { this.mzCmdErr = { text: plan.error, at: Date.now() }; c2.notify(); return; }
       try { input.set_value(""); } catch {}
       const t = Date.now(), od = (m.ordered ??= new Map());
@@ -967,8 +977,9 @@ export class MossesPart {
         so.set(cur.key, { ...(keep && was.pend ? was : {}), key: cur.key, title: String(cur.title), at: keep ? was.at : t, text: said, ids: [...new Set([...(keep ? was.ids : []), ...plan.sends.map((s) => s.id)])], held: plan.held.map((a) => a.id),
           flag: flag?.id ?? null, flow: keep ? was.flow : [], crew: keep ? was.crew : [], backAt: null, st: null }); this.mzBusy(SORTIE_MS + 400); }
       if (plan.sends.length) this.mzLog(flag ? `기함 지령 · ${nameOf(flag)}` : `지령 송신 · ${plan.sends.length}척`);
-      if (plan.sends.length && flag) this.mzOrderNote(cur, said, nameOf(flag), flag, no); // 2026-12-12 kept with its reports to come (mz-report.js)
+      if (flag) { const s = plan.sends[0]; this.mzOrderNote(cur, said, nameOf(flag), flag, no, { st: "wait", hold: !s, to: flag.address, id: flag.id, sid: fresh ? null : flag.session_id ?? null, fresh: !!fresh, body: s?.text ?? plan.body }); } // (sent by mz-deliver.js: now, or once no approval is waited for) // 2026-12-12 kept with its reports to come (mz-report.js)
       if (plan.held.length) { const names = plan.held.map((a) => taskOf(a) || nameOf(a)).join(", "); this.mzLog(`지령 보류 · ${names}`, amber); try { notify({ title: "지령 보류 (승인 대기)", body: names.slice(0, 120) }); } catch {} }
+      if (flag) { this.mzDeliver(c2); c2.notify(); return; }
       m.sending = (m.sending ?? 0) + plan.sends.length;
       c2.spawn(async (c3) => { const bad = [];
         await Promise.all(plan.sends.map(async (s) => { try { const r = await this.mzSendText(s.address, s.text, cur.units.find((u) => u.id === s.id)?.cwd); if (r?.code) bad.push(`${s.address}: ${String(r.stderr || r.code).slice(0, 80)}`); } catch (e) { bad.push(`${s.address}: ${String(e?.message ?? e).slice(0, 80)}`); } }));
@@ -1010,12 +1021,12 @@ export class MossesPart {
       const badge = l.ask ? div().id(`mz-cv-ask-${i}`).flex_none().px(5).h(17).flex().items_center().rounded(3).bg(amber + "26").border(1).border_color(amber).cursor_pointer().tooltip(tipText("기함이 결정을 기다림", "누르면 기함 터미널 열기"))
           .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); this.mzOpen(l.fa, c2); }).child(cap("! 결정 필요", amber))
         : div().flex_none().px(5).h(17).flex().items_center().rounded(3).border(1).border_color((l.state === "launch" ? NEON : fs ? sc(fs.key) : tn("#6d83a3")) + "88").child(l.state === "launch" ? cap("기함 출격 중", NEON) : cap(fs ? `기함 ${fs.label}` : "기함 없음", fs ? sc(fs.key) : tn("#6d83a3")));
-      const dots = l.view.open.map((o, j) => dot(`mz-cv-d-${i}-o${j}`, l.ask ? amber : WORK)); // (2026-12-15 user: a done order is not shown here at all)
+      const dots = l.view.open.map((o, j) => dot(`mz-cv-d-${i}-o${j}`, sentMark(o)?.bad ? ROSE : l.ask ? amber : WORK)); // (2026-12-15 user: a done order is not shown here at all)
       return v_flex().id(`mz-cv-p-${i}`).flex_none().px(10).py(7).gap(5).rounded(R_IN).border(1).border_color(on ? NEON : l.ask ? amber + "66" : "#00000000").bg(on ? NEON + "14" : "#00000000").cursor_pointer().hover((e) => e.bg(NEON + "0f"))
         .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ sys: s.key }); c2.notify(); })
         .child(h_flex().gap(8).items_center().child(div().flex_none().w(8).h(8).rounded(4).bg(ST_C[l.state]))
           .child(div().flex_none().max_w(150).truncate().text_size(13).font_weight(700).font_family(KO).text_color(tn("#f2f7fd")).child(String(s.title))).child(badge).child(div().flex_1())
-          .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`진행 ${l.view.open.length}`)).when(l.unread > 0, (e) => e.child(cap(`보고서 ${l.unread}`, FLAG_C))))
+          .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`진행 ${l.view.open.filter((o) => !sentMark(o)?.bad).length}`)).when(l.unread > 0, (e) => e.child(cap(`보고서 ${l.unread}`, FLAG_C))))
         .when(dots.length > 0, (e) => e.child(h_flex().pl(16).flex_wrap().gap(4).items_center().children(dots))); };
     // the chosen work space: the flagship, the order box, its crew and direct orders, the open orders (the done ones: 지난 지령)
     const fleet = cur.units.filter(reachable), flag = flagOf(cur), kin = crewOf(flag?.id, fleet), addIds = new Set(kin.added.map((a) => a.id)), overIds = new Set(kin.over.map((a) => a.id));
@@ -1054,16 +1065,16 @@ export class MossesPart {
         .child(div().on_mouse_down("left", stop).child(button("mz-cv-send", flag || starting ? `${cur.title} 기함에 지령 · Enter` : `${cur.title} 기함 출격 · Enter`, "ok", send))));
     const crewHead = h_flex().id("mz-cv-crew").flex_none().h(22).gap(6).items_center().cursor_pointer().on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ crew: !cv.crew }); c2.notify(); })
       .child(cap(`${cv.crew ? "▾" : "▸"} 승무원 ${nCrew}척 · 직접 지시`, NEON)).child(cap("시안 칸 = 기함 승무원 · 분홍 칸 = 바로 보낼 위성", tn("#6d83a3")));
-    const li = lines[systems.indexOf(cur)], openO = (this.mzOpenOrders ??= new Set());
+    const li = lines[systems.indexOf(cur)], nLost = li.view.open.filter((o) => sentMark(o)?.bad).length, openO = (this.mzOpenOrders ??= new Set());
     const mark = (o, v) => { const all = shared("hansol.mzOrders") ?? {}; setShared("hansol.mzOrders", { ...all, [cur.key]: markOrder(all[cur.key], o.at, v) }); };
     const replies = (o) => { const so = m.sorties?.get(cur.key); if (!so?.flag) return null; const next = (ordersBy[cur.key] ?? []).find((x) => x.at > o.at)?.at ?? Infinity, fl = so.flow.filter((f) => f.at >= o.at && f.at < next);
       const sent = new Set(fl.filter((f) => f.from === so.flag).map((f) => f.to)), back = new Set(fl.filter((f) => f.to === so.flag && sent.has(f.from)).map((f) => f.from)); return sent.size ? `위성 ${back.size}/${sent.size} 회신` : null; };
     const textLines = (t) => v_flex().children(String(t).split(/\r?\n/).map((ln) => div().min_h(16).child(ln || " "))); // (a line each: the order's own line breaks)
-    const orderRow = (o, i, done) => { const k = `${cur.key}|${o.at}`, full = openO.has(k), title = String(o.text ?? "").split(/\r?\n/).find((t) => t.trim()) ?? "", rp = done ? null : replies(o);
-      return v_flex().id(`mz-cv-o-${done ? "d" : "o"}${i}`).flex_none().gap(3).px(9).py(6).rounded(R_IN).border_l(2).border_color(done ? WORK + "55" : li.ask ? amber : WORK).bg(tn("#0a1323cc"))
+    const orderRow = (o, i, done) => { const k = `${cur.key}|${o.at}`, full = openO.has(k), title = String(o.text ?? "").split(/\r?\n/).find((t) => t.trim()) ?? "", sm = done ? null : sentMark(o), rp = done || sm ? null : replies(o);
+      return v_flex().id(`mz-cv-o-${done ? "d" : "o"}${i}`).flex_none().gap(3).px(9).py(6).rounded(R_IN).border_l(2).border_color(done ? WORK + "55" : sm?.bad ? ROSE : li.ask ? amber : WORK).bg(tn("#0a1323cc"))
         .child(div().id(`mz-cv-ot-${done ? "d" : "o"}${i}`).cursor_pointer().tooltip(tipText(full ? "접기" : "전체 글 보기")).on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); if (full) openO.delete(k); else openO.add(k); c2.notify(); })
           .child(full ? div().text_size(12).font_family(KO).text_color(tn("#dbe6f3")).child(textLines(o.text ?? "")) : div().truncate().text_size(12.5).font_weight(600).font_family(KO).text_color(tn("#f2f7fd")).child(title)))
-        .child(h_flex().gap(6).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child([dayTime(o.at), rp].filter(Boolean).join(" · "))).child(div().flex_1())
+        .child(h_flex().gap(6).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child([dayTime(o.at), rp].filter(Boolean).join(" · "))).children(sm ? [div().id(`mz-cv-sent-${i}`).flex_none().tooltip(tipText(sm.text, sm.why ?? "")).child(cap(sm.text, sm.bad ? ROSE : amber))] : []).child(div().flex_1())
           .children(done ? [chipBtn(`mz-cv-reopen-${i}`, "다시 진행", WORK, "진행 중으로 되돌리기", () => mark(o, "open"))]
             : [chipBtn(`mz-cv-done-${i}`, "완료 처리", STATE.done.color, "지난 지령으로 옮기기", () => mark(o, "done"))])
           .child(chipBtn(`mz-cv-keep-${done ? "d" : "o"}${i}`, "보관", tn("#8fb4d8"), "목록에서 빼기\n기록은 남음", () => mark(o, "keep")))); };
@@ -1087,7 +1098,7 @@ export class MossesPart {
       .children(flagRow ? [flagRow] : []).child(input).child(crewHead)
       .when(!!cv.crew, (e) => e.child(v_flex().id("mz-cv-units").flex_none().gap(2).children(crewAll.length ? crewAll.map(unit) : [cap("위성 없음")]))
         .child(h_flex().gap(6).items_center().child(div().flex_1()).child(chipBtn("mz-cv-direct", `고른 위성 ${pk.size}척에 직접 보냄`, FLAG_C, "기함 없이 바로 보냄", sendDirect))))
-      .child(h_flex().flex_none().items_center().child(cap(`진행 중 ${li.view.open.length}`, WORK)).child(div().flex_1())
+      .child(h_flex().flex_none().items_center().child(cap(`진행 중 ${li.view.open.length - nLost}`, WORK)).when(nLost > 0, (e) => e.child(div().ml(8).child(cap(`전달 실패 ${nLost}`, ROSE)))).child(div().flex_1())
         .when(li.view.done.length > 0, (e) => e.child(chipBtn("mz-cv-past", "지난 지령", m.past ? NEON : tn("#8fb4d8"), m.past ? "끝난 지령 접기" : "끝난 지령 보기", () => { m.past = m.past ? null : cur.key; }))))
       .children(li.view.open.map((o, i) => orderRow(o, i, false))).children(pastHead ? [pastHead, ...li.view.done.map((o, i) => orderRow(o, i, true))] : [])
       .children(reps.length ? [h_flex().id("mz-cv-rhead").flex_none().items_center().child(cap(`완료 보고서${fresh.length ? ` · 안 읽음 ${fresh.length}` : ""}`, FLAG_C)), ...shownReps.map(repRow)] : []);
@@ -1146,8 +1157,8 @@ export class MossesPart {
   mzOrderFleet(cur, c2, input, text) {
     const so = this.mzPends().find((x) => x.key === cur.key), more = so ? String(text ?? input?.value() ?? "").trim() : "";
     if (more) { // 2026-12-15 its flagship is still starting: the order waits for it (it launched a second flagship)
-      const no = nextOrderNo(shared("hansol.mzOrders")); (so.more ??= []).push(headed(more, no)); try { input?.set_value(""); } catch {}
-      this.mzLog(`기함 지령 대기 · ${so.pend} 준비되면 전달`, FLAG_C); this.mzOrderNote(cur, more, so.pend, this.mzFlagOf(cur), no); c2.notify(); return; }
+      const no = nextOrderNo(shared("hansol.mzOrders")); so.more = (so.more || 0) + 1; try { input?.set_value(""); } catch {}
+      this.mzLog(`기함 지령 대기 · ${so.pend} 준비되면 전달`, FLAG_C); this.mzOrderNote(cur, more, so.pend, this.mzFlagOf(cur), no, { st: "queued", body: headed(more, no) }); c2.notify(); return; }
     const fleet = cur.units.filter(reachable), flag = fleet.find((a) => a.id === shared("hansol.mzFlag")?.[cur.key]) ?? null;
     const off = new Set(shared("hansol.mzCrewOff")?.[cur.key] ?? []), over = new Set(crewOf(flag?.id, fleet).over.map((a) => a.id)), crew = fleet.filter((a) => a.id !== flag?.id && !off.has(a.id) && !over.has(a.id)); // (over the cap: not its crew)
     if (flag) { this.mzOrder(cur, new Set(crew.map((a) => a.id)), flag, c2, input, text); return; } // the flagship on duty takes the next order
@@ -1159,8 +1170,8 @@ export class MossesPart {
     try { run("tab.new", { space: sp.id, name, ...(folder ? { folder } : {}), argv: flagArgv(roleFile(), long ? null : brief), focus: false }); } // a new agent of its own, apart from the crew, with its role and its first order (#39: by hc send once ready, a claude still starting lost it)
     catch (e) { return err(`기함 출격 실패: ${String(e?.message ?? e).slice(0, 60)}`); }
     try { input?.set_value(""); } catch {}
-    (m.sorties ??= new Map()).set(cur.key, { key: cur.key, title: String(cur.title), at: t, text: said, ids: [], held: [], flag: null, pend: name, had: [...(m.shown ?? []), ...(m.wait?.keys() ?? [])], brief: long ? brief : null, more: [], told: crew.map((a) => a.address), flow: [], crew: [], backAt: null, st: null }); // the double flies out at once; the flagship joins it when it shows (mzFlagJoin); brief, more: what it is still to be sent
-    mzFire(null, [], [], 1, t); this.mzBusy(SORTIE_MS + 400); this.mzLog(`기함 출격 · ${name} · 승무원 ${crew.length}척`, FLAG_C); this.mzOrderNote(cur, said, name, null, no); c2.notify();
+    (m.sorties ??= new Map()).set(cur.key, { key: cur.key, title: String(cur.title), at: t, text: said, ids: [], held: [], flag: null, pend: name, had: [...(m.shown ?? []), ...(m.wait?.keys() ?? [])], long, more: 0, told: crew.map((a) => a.address), flow: [], crew: [], backAt: null, st: null }); // the double flies out at once; the flagship joins it when it shows (mzFlagJoin); long, more: whether its first order, and how many given since, wait for it (their records: st "queued")
+    mzFire(null, [], [], 1, t); this.mzBusy(SORTIE_MS + 400); this.mzLog(`기함 출격 · ${name} · 승무원 ${crew.length}척`, FLAG_C); this.mzOrderNote(cur, said, name, null, no, long ? { st: "queued", body: brief } : { st: "launch" }); c2.notify();
   }
   /** A launched flagship shows up as a satellite of its planet (by its tab's name) once its program reports a status: it becomes the planet's flagship. Its first order went with the launch; one over LONG_ORDER
    *  goes now, when it is idle. Orders given while it started go once it has taken the first (working, done): an hc send to one still starting can be lost. Not seen at all in 90 s: given up (a start takes 50 to 68 s). */
@@ -1192,20 +1203,25 @@ export class MossesPart {
     const m = this.mz;
     for (const so of m.sorties?.values() ?? []) { if (!so.pend) continue;
       const a = systems.find((s) => s.key === so.key)?.units.find((u) => launchedAs(so, u)); if (a) so.pid = a.id;
-      const idle = a?.status === "idle", up = !!a && reachable(a) && !a.unknown && (so.brief ? idle : !so.more?.length || a.status === "working" || a.status === "done" || (idle && now - so.at > 90000)); // (idle so long: its first turn is over and was looked at)
-      if (up) { const rest = [so.brief, ...(so.more ?? [])].filter(Boolean).join("\n"), name = so.pend;
-        setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [so.key]: a.id }); so.flag = a.id; so.ids = [...new Set([...so.ids, a.id])]; so.pend = null; so.brief = null; so.more = []; TOLD.set(a.id, so.told ?? []); (m.ordered ??= new Map()).set(a.id, { at: now, work: !idle }); mzFire(a.id, [], [], 1, now); this.mzLog(`기함 합류 · ${name}`, FLAG_C);
-        if (rest) cx.timer.after(0, (c2) => c2.spawn(async () => { let why; try { why = sendFailed(await this.mzSendText(a.address, rest, a.cwd)); } catch (e) { why = String(e?.message ?? e); } if (why) this.mzLog(`기함 지령 전송 실패 · ${why.slice(0, 60)}`, ROSE); })); }
-      else if (!a && now - so.at > 90000) { this.mzLog(`기함 출격 실패 · ${so.pend} 가 1분 30초 안에 나타나지 않음`, ROSE); so.pend = null; so.backAt = now; } }
+      const idle = a?.status === "idle", up = !!a && reachable(a) && !a.unknown && (so.long ? idle : !so.more || a.status === "working" || a.status === "done" || (idle && now - so.at > 90000)); // (idle so long: its first turn is over and was looked at)
+      if (up) { const name = so.pend;
+        setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [so.key]: a.id }); so.flag = a.id; so.ids = [...new Set([...so.ids, a.id])]; so.pend = null; so.long = false; so.more = 0; TOLD.set(a.id, so.told ?? []); (m.ordered ??= new Map()).set(a.id, { at: now, work: !idle }); mzFire(a.id, [], [], 1, now); this.mzLog(`기함 합류 · ${name}`, FLAG_C);
+        cx.timer.after(0, (c2) => { joined(so.key, a, so.at); this.mzDeliver(c2); }); }
+      else if (!a && now - so.at > 90000) { this.mzLog(`기함 출격 실패 · ${so.pend} 가 1분 30초 안에 나타나지 않음`, ROSE); so.pend = null; so.backAt = now; cx.timer.after(0, () => launchLost(this, so.key, so.at)); } }
   }
 
   // ---- 2026-12-12 the flagships' reports (mz-report.js): md files in <folder>/.mosses/reports, looked for when a flagship stops working, shown in the 기함 보고서 window.
   /** An order sent to a flagship: kept per system (shared "hansol.mzOrders") with its folder's report names then (base), so a report new after it is its own
    *  (mz-report.js orderFor), and .mosses/.gitignore (the reports stay out of git). */
-  mzOrderNote(cur, text, flagName, flag, n) { // n: its number (nextOrderNo)
+  mzOrderNote(cur, text, flagName, flag, n, sent) { // n: its number (nextOrderNo); sent: how it goes (mz-deliver.js)
     const dir = flag?.cwd || cur.units.find((u) => u.cwd)?.cwd || null;
-    setShared("hansol.mzOrders", { ...(shared("hansol.mzOrders") ?? {}), [cur.key]: noteOrder(shared("hansol.mzOrders")?.[cur.key], { at: Date.now(), n, text: String(text), flag: flagName, to: flag?.id ?? null, dir, base: null, reps: [] }) }); // (its base: mzOrderBase, from the floor)
+    setShared("hansol.mzOrders", { ...(shared("hansol.mzOrders") ?? {}), [cur.key]: noteOrder(shared("hansol.mzOrders")?.[cur.key], { at: Date.now(), n, text: String(text), flag: flagName, to: flag?.id ?? null, dir, base: null, reps: [], sent: { n: 0, t: Date.now(), ...sent } }) }); // (its base: mzOrderBase, from the floor)
   }
+  /** The orders to the flagships, sent and looked after (mz-deliver.js): at once for a new one, else on main.js's timer. */
+  mzDeliver(cx) { if (this.mz?.log) cx.spawn(() => deliverTick(this)); }
+  /** An order given up: the log; its flagship never took it, so nothing is awaited of it. */
+  mzLost(key, id, text) { const m = this.mz, so = m.sorties?.get(key); this.mzLog(text, ROSE);
+    if (m.ordered?.get(id)?.work === false) { m.ordered.delete(id); if (so && !so.pend && !so.backAt) so.backAt = Date.now(); } }
   /** An order's folder list (base), taken by the floor: a call started in the 기함 지령 window ends when the window closes (2026-12-12: the orders sent there kept no base). */
   mzOrderBase(key, at, dir) {
     const put = (base) => { const all = shared("hansol.mzOrders") ?? {}; setShared("hansol.mzOrders", { ...all, [key]: (all[key] ?? []).map((o) => (o.at === at ? { ...o, base } : o)) }); };
@@ -1258,7 +1274,7 @@ export class MossesPart {
   // ---- the scene: each system's planet, orbit lines, name and name plates (all still), and what the moons' view needs (SCENE)
   mzScene(root, x, y, w, h, systems, sel, cur) {
     const big = !!cur, shown = big ? [cur] : systems, amber = STATE.blocked.color;
-    const el = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(), lh = big ? 66 : 50, m = this.mz, now = Date.now(), pd = m.pdrag?.on && !big ? m.pdrag : null, orbits = [], bodies = [];
+    const els = [], put = (make) => els.push(make), lh = big ? 66 : 50, m = this.mz, now = Date.now(), pd = m.pdrag?.on && !big ? m.pdrag : null, orbits = [], bodies = [];
     // 2026-11-27 the cluster in 3D: each system a star at its own place (no rows); a drag on the empty floor turns the whole cluster (mosses-model.js clusterRooms)
     if (!big && (SCENE.yaw !== 0 || SCENE.tilt !== TILT)) { SCENE.yaw = 0; SCENE.tilt = TILT; } // the cluster is always seen from the same side (a system's turned orbits do not come along)
     const ships = shown.map((s) => this.mzFlagOf(s)), nps = shown.map((s, i) => s.units.length - (ships[i] ? 1 : 0)), sizes = nps.map(clusterSize), liveLines = big && !!m.rdrag?.on;
@@ -1288,27 +1304,27 @@ export class MossesPart {
         flagSpots.push({ id: fa.id, ship, x: fx, y: fy, k: fk, st: fst.key, at: m.flagAt.get(fa.id) });
         const fAsk = m.flagLook ? fst.key === "blocked" : needsDecision(fa); // (fAsk: the system's ask count is "ask", read above for capW; needsDecision: the CARRIER screen's badge reads the same)
         const open = (c2) => { c2.stop_propagation(); this.mzOpen(fa, c2); }, tip = tipText([nameOf(fa).startsWith("기함") ? nameOf(fa) : `기함 ${nameOf(fa)}`, fAsk ? "결정 필요" : fst.label], "누르면 터미널 열기"); // 2026-12-12 W3 (user): the ship always opens its own terminal (orders and reports: the CARRIER screen)
-        flagEls.push(div().id(`mz-fh-${fa.id}`).absolute().left(fx - fw / 2).top(fy - fh / 2).w(fw).h(fh).cursor_pointer().tooltip(tip).on_hover((hv) => { if (hv) SCENE.hot = fa.id; else if (SCENE.hot === fa.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { SCENE.hot = null; open(c2); })); } // (hot cleared on open: the window may cover the ship, its pointer-leave never comes) // (no text on the floor, user 2026-12-12: the ship alone; its state is in its lights)
-      el.child(image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
+        flagEls.push(() => div().id(`mz-fh-${fa.id}`).absolute().left(fx - fw / 2).top(fy - fh / 2).w(fw).h(fh).cursor_pointer().tooltip(tip).on_hover((hv) => { if (hv) SCENE.hot = fa.id; else if (SCENE.hot === fa.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { SCENE.hot = null; open(c2); })); } // (hot cleared on open: the window may cover the ship, its pointer-leave never comes) // (no text on the floor, user 2026-12-12: the ship alone; its state is in its lights)
+      put(() => image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;
-      el.child(image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
-      if (!liveLines && !shut) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) el.child(globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
-      if (big) el.child(div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().tooltip(tipText(s.title, "오른쪽 클릭: 메뉴")).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
+      put(() => image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
+      if (!liveLines && !shut) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) put(() => globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
+      if (big) put(() => div().id("mz-big-hit").absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().tooltip(tipText(s.title, "오른쪽 클릭: 메뉴")).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
         .on_click((_e, c2) => { c2.stop_propagation(); })); // the entered planet: the right press its menu (a left press: nothing, 2026-12-12; a left drag still turns the view)
       if (!big) { // a press on the planet (or the system's name) warps into it; a drag on the planet moves the system to another place
         const go = (c2) => { if (this.justDragged?.()) return; this.mzWarpTo(s.key, x + cx0, y + cy0, c2, IMG); };
         const press = (e, c2) => { c2.stop_propagation(); if (this.justDragged?.()) return; if ((e?.click_count ?? 1) >= 2) go(c2); }; // 2026-12-12 one press: nothing (it opened CARRIER, which took the scene away before the second press); CARRIER: the top band, the carrier, the planet menu // 2026-12-11 one press: the planet's order console; a double press: into the system
-        el.child(div().id(`mz-enter-${i}`).absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().border(1).border_color("#00000000").hover((s2) => s2.border_color(NEON))
+        put(() => div().id(`mz-enter-${i}`).absolute().left(cx0 - R).top(cy0 - R).w(R * 2).h(R * 2).rounded(R).cursor_pointer().border(1).border_color("#00000000").hover((s2) => s2.border_color(NEON))
           .when(!this.mzMenuOpen, (e2) => e2.tooltip(tipText(s.title, "더블클릭: 들어가기"))).on_mouse_down("right", (_e, c2) => { c2.stop_propagation(); this.mzMenuOpenAt(s, c2); })
           .on_mouse_down("left", (e, c2) => { c2.stop_propagation(); const p = e?.local_position; if (!p) return; // in the root's coordinates (the moves are read on the root)
             m.pdrag = { key: s.key, i, title: s.title, x: x + cx0 - R + p.x, y: y + cy0 - R + p.y, on: false }; })
           .on_click(press));
-        el.child(v_flex().id(`mz-sys-${i}`).absolute().left(nx).top(shut ? rowY - rowH / 2 : g.ny).gap(3).when(shut, (e2) => e2.h(rowH).justify_center()).cursor_pointer().on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click(press)
+        put(() => v_flex().id(`mz-sys-${i}`).absolute().left(nx).top(shut ? rowY - rowH / 2 : g.ny).gap(3).when(shut, (e2) => e2.h(rowH).justify_center()).cursor_pointer().on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click(press)
           .child(h_flex().items_center().child(div().id(`mz-fold-${i}`).flex_none().w(FOLD_W).h(22).flex().items_center().cursor_pointer().hover((e2) => e2.bg(NEON + "24")).tooltip(tipText(shut ? "펼치기" : "접기")).on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); sysFold(s.key); c2.notify(); }).child(cap(shut ? "▸" : "▾", NEON)))
             .child(div().max_w(nameMax).truncate().text_size(17 * zk).font_weight(600).text_color(tn("#f2f7fd")).child(String(s.title))))
           .children(shut ? [] : [h_flex().ml(FOLD_W).gap(8).items_center().child(cap(`${this.mzLanded(s.units)} Agents`)).when(ask > 0, (e2) => e2.child(cap(`승인 대기 ${ask}`, amber))).when(done > 0, (e2) => e2.child(cap(`작업 보고 ${done}`, STATE.done.color)))]));
         if (shut) { const rows = (m.rows ?? []).filter((r) => s.units.some((a) => a.id === r.id)); m.plates.set(`fold|${s.key}`, { lx: nx, ly: cy0, lw: nw, lh: 58 }); // (a plate too: the middle picture over it lets it show through)
-          el.child(div().absolute().left(nx).top(cy0).w(nw).on_mouse_down("left", stop).child(foldBox(`sys-${i}`, rows, (r, c2) => { const a = s.units.find((u) => u.id === r.id); if (a) this.mzOpen(a, c2); }))); }
+          put(() => div().absolute().left(nx).top(cy0).w(nw).on_mouse_down("left", stop).child(foldBox(`sys-${i}`, rows, (r, c2) => { const a = s.units.find((u) => u.id === r.id); if (a) this.mzOpen(a, c2); }))); }
         if (moving) SCENE.carry = { src: `${A}/planet-${look.get(s.key)}.png`, size: IMG, x0: x, y0: y, d: pd }; // the planet under the pointer: drawn by MzOrbit as the pointer moves (the floor is not redrawn)
       }
       // the name plates: a still column beside the system (text that moves is placed on whole dots and shakes); a thin line ties each to its moon
@@ -1319,9 +1335,9 @@ export class MossesPart {
         const st = stateOf(a), isAsk = a.status === "blocked", task = taskOf(a), on = a.id === sel, ly = y0 + li * ph, born = m.born?.get(a.id), work = st.key === "working", idle = st.key === "idle", colr = sc(st.key);
         m.plates.set(a.id, { lx: lx0, ly, lw, lh: ph, text: task || nameOf(a), colour: colr, view: m.viewKey ?? null });
         const caught = born ? now - born - FLY_MS : null; // (since its satellite was caught by the orbit: the plate comes then)
-        if (caught != null && caught >= 0 && caught < FX_MS) el.child(div().id(`mz-lf-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).opacity(caught < 700 ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
+        if (caught != null && caught >= 0 && caught < FX_MS) put(() => div().id(`mz-lf-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).opacity(caught < 700 ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
           .child(appear(`mz-lt-${a.id}`, lw, hh, caught < 120, null, { c: 8, line: NEON, fill: null, ms: 650 }))); // a new agent's plate: its outline appears first (mz-ui.js appear), then gives way to the plate
-        el.child(v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? tn("#12304af2") : isAsk ? tn("#2a1c0cd0") : work ? shade(WORK, 0.18) + "c4" : st.key === "done" ? tn("#0b2a1bc8") : "#00000000").border(1).border_color(on ? NEON : isAsk ? amber + "cc" : work ? WORK + "55" : st.key === "done" ? STATE.done.color + "88" : "#00000000").cursor_pointer()
+        put(() => v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? tn("#12304af2") : isAsk ? tn("#2a1c0cd0") : work ? shade(WORK, 0.18) + "c4" : st.key === "done" ? tn("#0b2a1bc8") : "#00000000").border(1).border_color(on ? NEON : isAsk ? amber + "cc" : work ? WORK + "55" : st.key === "done" ? STATE.done.color + "88" : "#00000000").cursor_pointer()
           .opacity(caught != null && caught < 120 ? 0 : 1).transition("opacity", { duration: 300, delay: 500, easing: "ease-out" }) // a new agent's plate: it comes after its outline (below)
           .children([flashFx(`mz-lfx-${a.id}`, a.id, m.stAt?.get(a.id)?.at, (m.flashSeen ??= new Map()), colr)].filter(Boolean)) // a state change: a glow that fades
           .child(div().absolute().left(2).top((hh - Math.min(28 * zk, hh - 6)) / 2).w(work ? 3 : 2).h(Math.min(28 * zk, hh - 6)).bg(colr + (idle ? "55" : "dd")).when(work, (e2) => e2.loop("opacity", { from: 0.35, to: 1, period: 1100 })))
@@ -1339,12 +1355,13 @@ export class MossesPart {
       });
       flat.slice(list.length).forEach((it) => moonOf(it, null, null)); // (no plate: no line to one)
     });
-    for (const e of flagEls) el.child(e); // the flagships' marks, over the planets
+    for (const e of flagEls) put(e); // the flagships' marks, over the planets
     for (const [id, g] of m.gone ?? []) if (g.view === (m.viewKey ?? null) && !m.plates.has(id)) // a gone agent's plate: drawn once more where it was, fading out (same id: the fade starts from the last look)
-      el.child(v_flex().id(`mz-l-${id}`).absolute().left(g.lx).top(g.ly).w(g.lw).h(g.lh - 8).pl(13).justify_center().opacity(now - g.at < 40 ? 1 : 0).transition("opacity", { duration: 600, easing: "ease-in" })
+      put(() => v_flex().id(`mz-l-${id}`).absolute().left(g.lx).top(g.ly).w(g.lw).h(g.lh - 8).pl(13).justify_center().opacity(now - g.at < 40 ? 1 : 0).transition("opacity", { duration: 600, easing: "ease-in" })
         .child(div().absolute().left(2).top((g.lh - 8 - 28) / 2).w(2).h(28).bg(ROSE)).child(div().truncate().text_size(12.5).font_family(KO).font_weight(600).text_color(tn("#f2f7fd")).child(g.text)).child(cap("연결 종료", ROSE)));
     this.mzTop = menuAt ? this.mzCallout(x, y, ...menuAt, w, h) : null;
-    root.child(el);
+    const box = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(); SCENE.els = els; // 2026-12-16 (#47) only told here what to draw: MzScene makes it, a draw of its own with its own share of the App's 50 ms
+    root.child(this.mzSceneV ? box.child(this.mzSceneV) : box.children(els.map((make) => make())));
     m.look = look;
     { const ids = new Set(systems.map((s) => this.mzFlagOf(s)?.id)), view = cur?.key ?? "", last = (m.flagLast ??= new Map()); // 2026-12-12 user: a flagship gone (disbanded, ended, its work space gone) is recalled home
       for (const [id, f] of last) if (!ids.has(id)) { if (f.view === view) mzRecall(f); last.delete(id); m.flagAt?.delete(id); } // (seen in another view: no flight; back later: it flies out again)

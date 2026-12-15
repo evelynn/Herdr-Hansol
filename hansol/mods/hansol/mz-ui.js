@@ -55,7 +55,10 @@ const paint = (path, colour) => globalThis.window.paint_path(path, colour);
 // key: the shape (its kind and sizes, never its colour); make: () => a PathBuilder. (Cleared when it grows: a turned plane makes a new shape per frame.)
 const BUILT = new Map();
 export const SHAPES = { built: 0, ms: 0 }; // (hansol.mosses:stat: paths built and the time it took)
-export const shape = (key, make) => cacheGet(BUILT, key, () => { const t0 = Date.now(), p = make().build(); SHAPES.built++; SHAPES.ms += Date.now() - t0; return p; }, 600);
+/** A builder's path; the builder is spent. Its functions and itself hold each other, so in the App's engine each one stayed with all its points till the next garbage collection: the more of
+ *  them, the longer that stopped the App (2026-12-16 measured: 26 ms at 100,000 objects, 78 at 300,000), and the draw it fell into went over the App's limit. Its functions taken off, it goes at once. */
+export const built = (b) => { const p = b.build(); for (const k of Object.keys(b)) if (typeof b[k] === "function") delete b[k]; return p; };
+export const shape = (key, make) => cacheGet(BUILT, key, () => { const t0 = Date.now(), p = built(make()); SHAPES.built++; SHAPES.ms += Date.now() - t0; return p; }, 600);
 export const cutBox = (w, h, c) => [[c, 0.5], [w - 0.5, 0.5], [w - 0.5, h - c], [w - c, h - 0.5], [0.5, h - 0.5], [0.5, c]];
 // A fixed-size cut plate (fill + 1 px line); the caller adds its content (absolute) on top.
 export const cutPlate = (w, h, c, fill, line) => {

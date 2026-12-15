@@ -314,11 +314,9 @@ def claude_sessions(table):
 
 
 def session_for(pid_root, table, sessions):
-    """The Claude session running at or under pid_root (a terminal's root process)."""
-    for pid, record in sessions.items():
-        if pid_root in ancestors(pid, table):
-            return pid, record
-    return None, None
+    """The Claude session running at or under pid_root (a terminal's root process): the nearest one, not one it started itself."""
+    under = [(line.index(pid_root), pid) for pid in sessions if pid_root in (line := ancestors(pid, table))]
+    return (min(under)[1], sessions[min(under)[1]]) if under else (None, None)
 
 
 class HcPipe:
