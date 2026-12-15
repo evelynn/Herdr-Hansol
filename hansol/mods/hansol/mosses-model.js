@@ -449,16 +449,16 @@ export function toneOf(hex, t) {
 const hueOf = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(...n), d = mx - Math.min(...n);
   if (!d) return null; const h = mx === n[0] ? ((n[1] - n[2]) / d) % 6 : mx === n[1] ? (n[2] - n[0]) / d + 2 : (n[0] - n[1]) / d + 4; return (h * 60 + 360) % 360; };
 
-// 2026-12-15 (a fourth tab, REPORT): what the top band (mosses.js mzBand) leaves out as it gets narrow, so the state counts never run into what is right of them: first its slogan, then a long
-// work space's name is cut shorter, then the words beside the counts, last the "Linked" text and the strokes between the tabs. Widths are reckoned (capitals 0.68 of the size: the counts measured on the screen, hansol.chipw).
-const BAND_FITS = [{ slogan: true, words: true }, { words: true }, { words: true, title: 110 }, { slogan: true }, {}, { title: 110 }, { title: 70, link: false }].map((f) => ({ slogan: false, words: false, title: 200, link: true, ...f }));
-/** The band's width with fit f. system: the entered work space's name (null: the cluster); chips: [word, count, caret]; sw, win: the view switch and the window's buttons are in it. */
-export function bandNeed(f, { system = null, nRep = 0, chips = [], linked = "00", sw = false, win = false }) {
-  const tw = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.68), 0), tab = (s, n = 0) => 24 + Math.min(f.title, tw(s, 11)) + (n ? 5 + tw(n, 11) : 0);
-  const tabs = 8 + tab("CLUSTER") + tab(system == null ? "SYSTEM" : `SYSTEM · ${system}`) + tab("MAIN") + tab("REPORT", nRep) + (f.link ? 3 * 7 + 6 * 2 : 3 * 2);
+// 2026-12-15 what the top band (mosses.js mzBand) leaves out as it gets narrow, so the state counts never run into what is right of them: first the words beside the counts,
+// then the "Linked" text. Widths are reckoned (capitals 0.68 of the size: the counts measured on the screen, hansol.chipw). (2026-12-15 user: no slogan, no SYSTEM tab)
+const BAND_FITS = [{ words: true }, {}, { link: false }].map((f) => ({ words: false, link: true, ...f }));
+/** The band's width with fit f. chips: [word, count, caret]; sw, win: the view switch and the window's buttons are in it. */
+export function bandNeed(f, { nRep = 0, chips = [], linked = "00", sw = false, win = false }) {
+  const tw = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.68), 0), tab = (s, n = 0, c = 8) => 2 * c + 8 + tw(s, 11) + (n ? 5 + tw(n, 11) : 0);
+  const tabs = 8 + tab("CLUSTER") + 6 + 5 + 6 + tab("MAIN", 0, 9) + 6 + tab("REPORT", nRep, 9); // (CLUSTER | MAIN REPORT: the rule between, the two menus framed)
   const counts = chips.reduce((n, [word, count, caret]) => n + 31 + tw(count, 13) + (f.words ? 7 + tw(word, 11) : 0) + (caret ? 17 : 0), 0) + 6 * Math.max(0, chips.length - 1);
-  const parts = [22, tw("MOSSES", 15), ...(f.slogan ? [tw("Spatial Workspace", 10.5)] : []), tabs, 1, counts, 6 + (f.link ? 6 + tw(`Linked · ${linked}`, 10.5) : 0), ...(sw ? [143] : []), 32 + tw("Color", 10.5), 40, ...(win ? [124] : [])];
+  const parts = [22, tw("MOSSES", 15), tabs, 1, counts, 6 + (f.link ? 6 + tw(`Linked · ${linked}`, 10.5) : 0), ...(sw ? [143] : []), 32 + tw("Color", 10.5), 40, ...(win ? [124] : [])];
   return 54 + parts.reduce((a, b) => a + b, 0) + 12 * (parts.length - 1);
 }
-/** The fit for a band w wide (the words from 1500, the slogan from 1250 at most, as before); the last one when none is narrow enough. Always the same object for the same fit. */
-export const bandFit = (w, o) => BAND_FITS.filter((f) => !(f.words && w < 1500) && !(f.slogan && w < 1250)).find((f) => bandNeed(f, o) <= w) ?? BAND_FITS.at(-1);
+/** The fit for a band w wide (the words from 1500 at most, as before); the last one when none is narrow enough. Always the same object for the same fit. */
+export const bandFit = (w, o) => BAND_FITS.filter((f) => !(f.words && w < 1500)).find((f) => bandNeed(f, o) <= w) ?? BAND_FITS.at(-1);

@@ -647,14 +647,18 @@ export class MossesPart {
     cx.notify();
   }
 
-  // ---- the top band in the MOSSES layout (main.js band()): the mark, where you are (CLUSTER / SYSTEM), the state counts, the link, the switches
+  // ---- the top band in the MOSSES layout (main.js band()): the mark, CLUSTER (back to every system), the menus MAIN and REPORT, the state counts, the link, the switches
   mzBand(list, x) {
     const cur = starGroups(list).find((s) => s.key === shared("hansol.mzView")?.key), picked = shared("hansol.pick")?.state, cvOn = carrierOn(), rpOn = reportOn(), nRep = unreadNow();
-    const fitAt = (w) => bandFit(w, { system: cur ? String(cur.title) : null, nRep, chips: x.states.map((st) => { const n = x.members(st.key).length; return [BAND_EN[st.key] ?? st.label, pad2(n), x.caret(n)]; }), linked: pad2(list.length), sw: !!x.sw, win: !!x.win }), fit = fitAt(this.bandW ?? 1920);
+    const fitAt = (w) => bandFit(w, { nRep, chips: x.states.map((st) => { const n = x.members(st.key).length; return [BAND_EN[st.key] ?? st.label, pad2(n), x.caret(n)]; }), linked: pad2(list.length), sw: !!x.sw, win: !!x.win }), fit = fitAt(this.bandW ?? 1920);
     const crumb = (id, label, on, press, n = 0) => cutRow(h_flex().id(id).flex_none().items_center(), 24, 8, on ? NEON + "1c" : "#00000000", on ? NEON : "#00000000",
-      h_flex().px(4).gap(5).items_center().child(div().max_w(fit.title).truncate().text_size(11).font_weight(600).text_color(on ? NEON : P.muted).when(!!press, (e2) => e2.hover((s) => s.text_color(tn("#ffffff")))).child(label))
+      h_flex().px(4).gap(5).items_center().child(div().whitespace_nowrap().text_size(11).font_weight(600).text_color(on ? NEON : P.muted).when(!!press, (e2) => e2.hover((s) => s.text_color(tn("#ffffff")))).child(label))
         .when(n > 0, (e2) => e2.child(div().flex_none().text_size(11).font_family(MONO).font_weight(700).text_color(FLAG_C).child(String(n)))))
       .when(!!press, (el) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); press(); }));
+    // 2026-12-15 (user) MAIN and REPORT are MOSSES's menus: framed buttons even when closed (as Color and the gear), the neon line when open, brighter under the pointer
+    const menu = (id, label, on, press, n = 0) => cutRow(h_flex().id(id).flex_none().items_center().cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); press(); }), 28, 9, on ? NEON + "1c" : tn("#0a132399"), on ? NEON : tn("#8fb4d84d"),
+      h_flex().h(20).px(4).gap(5).items_center().hover((s) => s.bg(NEON + "22")).child(div().whitespace_nowrap().text_size(11).font_weight(600).text_color(on ? NEON : P.ink).child(label))
+        .when(n > 0, (e2) => e2.child(div().flex_none().text_size(11).font_family(MONO).font_weight(700).text_color(FLAG_C).child(String(n)))));
     const chip = (st) => {
       const people = x.members(st.key), n = people.length, sel = picked === st.key && n > 0, hot = st.key === "blocked" && n > 0;
       const color = st.key === "working" ? WORK : st.color;
@@ -675,18 +679,14 @@ export class MossesPart {
       .on_size_change((size, cx) => { const was = this.bandW ?? 1920, now = size?.width ?? was; this.bandW = now; if (fitAt(was) !== fitAt(now)) cx.notify(); })
       .child(div().flex_none().w(22).h(22).child(svg(`${A}/ring-seg.svg`).absolute().w(22).h(22).text_color(NEON).spin(9000)).child(div().absolute().left(9).top(9).w(4).h(4).rounded(2).bg(tn("#ffffff"))))
       .child(div().flex_none().whitespace_nowrap().text_size(15).font_weight(700).text_color(tn("#f2f7fd")).child("MOSSES"))
-      .when(fit.slogan, (el) => el.child(cap("Spatial Workspace")))
-      .child(h_flex().flex_none().ml(8).gap(2).items_center()
+      .child(h_flex().flex_none().ml(8).gap(6).items_center()
         .child(crumb("mz-crumb-cluster", "CLUSTER", !cur, cur ? () => {
           if (shared("hansol.view") === "board") this.mzEnter(null);
           else setShared("hansol.mosses", { cmd: "enter:0", at: Date.now() });
         } : null))
-        .when(fit.link, (el) => el.child(div().text_size(11).text_color(P.line).child("/")))
-        .child(crumb("mz-crumb-system", cur ? `SYSTEM · ${cur.title}` : "SYSTEM", !!cur, null))
-        .when(fit.link, (el) => el.child(div().text_size(11).text_color(P.line).child("/")))
-        .child(crumb("mz-crumb-carrier", "MAIN", cvOn, () => (cvOn ? closeDrawer() : openMain(cur?.key)))) // 2026-12-12 C the carrier's drawer: open / close
-        .when(fit.link, (el) => el.child(div().text_size(11).text_color(P.line).child("/")))
-        .child(crumb("mz-crumb-report", "REPORT", rpOn, () => (rpOn ? closeReportWindow() : openReport()), nRep))) // 2026-12-15 (user) the reports' own window; its number: unread
+        .child(div().mx(2).w(1).h(20).bg(tn("#8fb4d82e")).flex_none())
+        .child(menu("mz-crumb-carrier", "MAIN", cvOn, () => (cvOn ? closeDrawer() : openMain(cur?.key)))) // 2026-12-12 C the carrier's drawer: open / close
+        .child(menu("mz-crumb-report", "REPORT", rpOn, () => (rpOn ? closeReportWindow() : openReport()), nRep))) // 2026-12-15 (user) the reports' own window; its number: unread
       .child(div().w(1).h(20).bg(tn("#8fb4d82e")).flex_none())
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().children(x.states.map((st) => chip(st))))
       .child(h_flex().flex_none().gap(6).items_center().child(div().w(6).h(6).rounded(3).bg(STATE.done.color).loop("opacity", { from: 0.4, to: 1, period: 1600 })).when(fit.link, (e) => e.child(cap(`Linked · ${pad2(list.length)}`, P.ink))))

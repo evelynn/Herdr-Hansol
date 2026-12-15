@@ -73,6 +73,18 @@ test("a click outside MAIN closes it and does its own thing too; a drag, the rig
 test("the band: the state counts never run into what is right of them, also with a long name, a hundred unread and the window's buttons; everything is there when it is wide", () => {
   const chips = (car) => [["APPROVAL", "02", car], ["WORKING", "12", car], ["DONE", "00", car], ["IDLE", "10", car], ["SHELL", "01", car]]; let last = -1;
   for (const win of [false, true]) for (const system of [null, "Herdr-Hansol", "아주 긴 작업 공간 이름이 들어온 경우"]) for (const nRep of [0, 7, 100]) for (const car of ["", "▾"]) { const o = { system, nRep, chips: chips(car), linked: "25", sw: true, win };
-    for (let w = win ? 1400 : 1260; w <= 2600; w += 10) { const f = bandFit(w, o); assert.ok(bandNeed(f, o) <= w, `${w} ${system} ${nRep} ${car} ${win}: ${bandNeed(f, o)}`); } assert.equal(bandFit(2600, o).slogan, true); assert.equal(bandFit(1700, o), bandFit(1700, { ...o }), "the same object: no redraw for nothing"); last = Math.max(last, bandNeed(bandFit(1, o), o)); }
+    for (let w = win ? 1400 : 1260; w <= 2600; w += 10) { const f = bandFit(w, o); assert.ok(bandNeed(f, o) <= w, `${w} ${system} ${nRep} ${car} ${win}: ${bandNeed(f, o)}`); } assert.equal(bandFit(2600, o).words, true); assert.equal(bandFit(1700, o), bandFit(1700, { ...o }), "the same object: no redraw for nothing"); last = Math.max(last, bandNeed(bandFit(1, o), o)); }
   const o = { system: null, nRep: 2, chips: chips("▾"), linked: "25", sw: true, win: true }; assert.ok(bandNeed(bandFit(1, o), o) < 1285, "no wider at its narrowest than with three tabs"); assert.ok(last < 1400);
+});
+
+test("the band (2026-12-15 user): no slogan, no SYSTEM tab; a rule after CLUSTER; MAIN and REPORT framed as buttons when closed too, the neon when open; it fits 1250, 1500, 1920", async () => {
+  const w = await app(); try { await w.run(1); const x = { members: () => [], states: [], caret: () => "", sw: null, win: null }, band = () => { w.LOG.on = []; w.part.mzBand(w.list, x); const e = w.LOG.on; w.LOG.on = null; return e; };
+    const frame = (e, id) => { const i = e.findIndex((r) => r.id === id); return e.slice(i + 1).find((r) => r.size[1] === 28).did.border_color[0]; };
+    let e = band(), texts = e.flatMap((r) => r.text); assert.ok(!texts.some((t) => /Spatial|SYSTEM/.test(t)), texts.join(" ")); assert.ok(!e.some((r) => r.id === "mz-crumb-system"));
+    assert.equal(e.filter((r) => r.size[0] === 1 && r.size[1] === 20).length, 2, "CLUSTER | MAIN REPORT | the counts"); assert.ok(e.findIndex((r) => r.size[0] === 1) < e.findIndex((r) => r.id === "mz-crumb-carrier"));
+    for (const id of ["mz-crumb-carrier", "mz-crumb-report"]) { assert.match(frame(e, id), /^#[0-9a-f]{6}4d$/, id + " closed: a faint line"); assert.ok(e.find((r) => r.id === id).click, id + " pressed"); }
+    e.find((r) => r.id === "mz-crumb-report").click({ click_count: 1 }, w.ev); await w.run(1); e = band(); assert.doesNotMatch(frame(e, "mz-crumb-report"), /4d$/, "open: the neon"); assert.match(frame(e, "mz-crumb-carrier"), /4d$/);
+  } finally { w.end(); }
+  const chips = [["APPROVAL", "02", "▾"], ["WORKING", "12", "▾"], ["DONE", "00", ""], ["IDLE", "10", "▾"], ["SHELL", "01", ""]];
+  for (const width of [1250, 1500, 1920]) for (const nRep of [0, 100]) for (const win of [false, true]) { const o = { nRep, chips, linked: "25", sw: true, win }; if (win && width < 1400) continue; assert.ok(bandNeed(bandFit(width, o), o) <= width, width + " " + nRep + " " + win); }
 });
