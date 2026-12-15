@@ -68,6 +68,19 @@ export function crewOf(flagId, units, cap = ADD_CAP) {
   return { added: kids.slice(0, cap), over: kids.slice(cap) };
 }
 
+/** 2026-12-15 (기함 지령 #35) 초기화 후 보내기: the flagship's /clear, typed as keys (a /clear by hc send is not taken as a command), then a wait till it takes input again
+ *  (hc get: live, idle or done), at most waitMs. io: { hc(args) -> { code, stdout, stderr }, sleep(ms) } (approve.js's way). -> null when ready, else why not. */
+export async function clearFlag(io, address, waitMs = 30000, stepMs = 1000) {
+  let r; try { r = await io.hc(["keys", address, "/", "c", "l", "e", "a", "r", "enter"]); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+  if (r?.code) return `/clear 전송 실패: ${String(r.stderr || r.code).slice(0, 60)}`;
+  for (let t = 0; t < waitMs; t += stepMs) {
+    await io.sleep(stepMs);
+    let g = null; try { g = JSON.parse(String((await io.hc(["get", address, "--json"]))?.stdout ?? "")); } catch {}
+    if (g?.state === "live" && ["idle", "done"].includes(g.status?.state)) return null;
+  }
+  return `기함이 ${Math.round(waitMs / 1000)}초 안에 입력을 받을 수 있게 되지 않음`;
+}
+
 /** home: { space, folder } of the flagship's space, filled by the carrier at launch (the flagship does not guess them). */
 export function briefing(flag, fleet, order, title, home, no) {
   const crew = (fleet ?? []).filter((a) => a.id !== flag.id);
@@ -80,6 +93,7 @@ export function briefing(flag, fleet, order, title, home, no) {
     `완료 표시: 지령 하나의 일(승무원에게 맡긴 몫 포함)이 모두 끝날 때마다 바로 hc label <기함 주소> ${DONE_LABEL}<번호>=1 실행(번호 = 머리말 [기함 지령 #번호], 메인시스템이 그 지령만 진행 중 목록에서 뺌).`,
     "보고: 진행 중에는 보고서를 쓰지 않음. 받은 지령이 모두 끝났을 때 통합 보고서 1장을 .mosses/reports/통합-YYYYMMDD-HHMMSS-<짧은제목>.md 새 파일로 저장(첫 줄 # [통합 보고] <제목>, 이어서 ## 지령별 결과(표: 지령 | 담당 위성 | 결과 | 상태) · ## 사용자 결정 사항 · ## 남은 위험, 1 MB 이하). 메인시스템이 자동으로 받아 보여주므로 터미널에는 3줄 요약만 출력.",
     "위성 정리: 통합 보고서를 쓴 뒤 일 끝난 위성을 회수 후보(직접 추가한 위성만)·초기화 후보·대기 유지(다음 작업에 쓸 맥락 보유)로 나눠 질문 도구로 승인을 받고, 승인된 것만 실행. 회수 = hc kill <주소> 후 hc rm <주소> / 초기화 = 일이 멈춘 뒤 MSYS_NO_PATHCONV=1 hc keys <주소> / c l e a r enter (hc send 로 보낸 /clear 는 명령으로 들어가지 않음) / 대기 유지 = hc label <주소> mz.keep=1.",
+    "승무원 초기화·회수: 승무원(위성)은 기함이 판단해 /clear 하거나 회수할 수 있음(일이 끝난 승무원만, 방법은 위 위성 정리와 같음).",
     "이 역할 안내는 이번 한 번만 옵니다. 이후 [기함 지령] 은 지령 본문만 오고, 승무원이 바뀌면 그 변경만 덧붙습니다.",
     "승무원 (주소 · 이름 · 상태 · 하는 일):",
     ...(crew.length ? crew.map((a) => `- ${a.address} · ${a.name || "-"} · ${a.status || "-"}${a.task ? ` · ${String(a.task).slice(0, 60)}` : ""}`) : ["- 없음: 직접 처리하십시오"]),

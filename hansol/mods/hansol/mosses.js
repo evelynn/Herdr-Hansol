@@ -21,7 +21,7 @@ import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 import { SHIP_LINES } from "./mosses-ships.js";
 import { carrierArt, carrierWarm } from "./mz-carrier-art.js";
 import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
-import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine } from "./mz-command.js";
+import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag } from "./mz-command.js";
 import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, orderProgress, stampEnds, ackOrders, nextOrderNo, markOrder, orderView, enterOut, lastSentSys, clampBox } from "./mz-report.js";
 import { endAgent } from "./actions.js";
 
@@ -949,10 +949,11 @@ export class MossesPart {
     try { const r = await this.mzSendText(address, text, t.cwd); this.mzLog(`전달 시험 · ${address} · ${r?.code ? "실패" : "보냄"}`); } catch (e) { this.mzLog(`전달 시험 실패 · ${String(e?.message ?? e).slice(0, 60)}`, ROSE); }
   }
   /** Sends an order to cur's satellites: picks (agent ids), or only the flagship (flag) with its briefing (its crew: picks). Beams, the double's sortie, the log, hc send. */
-  mzOrder(cur, picks, flag, c2, input, text) { // input: the 기함 지령 window's (text: a review command's)
+  mzOrder(cur, picks, flag, c2, input, text, fresh) { // input: the 기함 지령 window's (text: a review command's); fresh: the flagship was just cleared, it gets the briefing again
     const m = this.mz, amber = STATE.blocked.color;
       const said = String(text ?? input?.value() ?? "").trim(), kept = shared("hansol.mzOrders") ?? {}, no = flag ? nextOrderNo(kept) : null, tell = !!flag && !(kept[cur.key] ?? []).some((o) => o.n && (o.to === flag.id || o.flag === nameOf(flag))); // (tell: its first numbered order, and no briefing said how)
       const plan = orderPlan(cur.units.map((a) => ({ ...a, task: taskOf(a) })), picks, flag?.id, said, cur.title, flag ? TOLD.get(flag.id) : null, no, tell);
+      if (fresh && plan.sends.length) plan.sends[0].text = briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd }, no).replaceAll("<기함 주소>", flag.address); // as at launch (mzOrderFleet, mzFlagJoin)
       if (flag && plan.sends.length) TOLD.set(flag.id, plan.crew); // what the flagship knows of its crew: the next order says only what changed
       if (plan.error) { this.mzCmdErr = { text: plan.error, at: Date.now() }; c2.notify(); return; }
       try { input.set_value(""); } catch {}
@@ -1047,6 +1048,7 @@ export class MossesPart {
       .child(div().id("mz-cv-in").w_full().px(10).py(6).rounded(R_IN).border(1).border_color(NEON + "66").bg(tn("#050914b0")).text_size(13.5).font_family(KO).on_mouse_down("left", stop)
         .child(this.mzOrderIn ? Textarea.new(this.mzOrderIn) : cap("입력 칸을 만들지 못함", ROSE)))
       .child(h_flex().gap(8).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`${typed.length}자 · ${typed ? typed.split(/\r?\n/).length : 0}줄`)).child(div().flex_1())
+        .when(!!flag && !starting, (e) => { const can = !!typed.trim() && !this.mzClearing; return e.child(chipBtn("mz-cv-clear", this.mzClearing ? "초기화 중…" : "초기화 후 보내기", FLAG_C, "기함 /clear 후 이 지령을 처음 지령처럼 보냄\n(역할 안내·승무원 목록 다시 붙임)", (c2) => { if (can) this.mzClearOrder(cur, c2, this.mzOrderIn); }).opacity(can ? 1 : 0.4)); })
         .child(div().on_mouse_down("left", stop).child(button("mz-cv-send", flag || starting ? `${cur.title} 기함에 지령 · Enter` : `${cur.title} 기함 출격 · Enter`, "ok", send))));
     const crewHead = h_flex().id("mz-cv-crew").flex_none().h(22).gap(6).items_center().cursor_pointer().on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ crew: !cv.crew }); c2.notify(); })
       .child(cap(`${cv.crew ? "▾" : "▸"} 승무원 ${nCrew}척 · 직접 지시`, NEON)).child(cap("시안 칸 = 기함 승무원 · 분홍 칸 = 바로 보낼 위성", tn("#6d83a3")));
@@ -1123,6 +1125,22 @@ export class MossesPart {
       if (cut > 0 && !wrong(t.slice(0, cut))) cx.timer.after(0, (c2) => this.mzOrderFleet(cur, c2, null, t.slice(cut + 1))); }
   }
   /** The flagship orchestrates (2026-12-12): the order goes to the flagship alone, with the crew chosen in the window (the others of the planet left out). */
+  /** 2026-12-15 (기함 지령 #35) 초기화 후 보내기: the flagship's /clear (mz-command.js clearFlag), then the typed order as its first, the briefing and the whole crew again.
+   *  Not while it works or waits for a decision; a failed /clear or wait sends nothing and leaves the text in the box. */
+  mzClearOrder(cur, c2, input) {
+    const err = (t, c = c2) => { this.mzCmdErr = { text: t, at: Date.now() }; c.notify(); };
+    const said = String(input?.value() ?? "").trim(), fleet = cur.units.filter(reachable), flag = fleet.find((a) => a.id === shared("hansol.mzFlag")?.[cur.key]) ?? null;
+    if (!flag) return err("기함이 없어 초기화할 수 없음");
+    if (!said) return err("지령을 입력하세요");
+    const st = stateOf(flag).key; if (st === "blocked" || st === "working") return err(st === "blocked" ? "기함이 승인 대기 중이라 초기화하지 않음" : "기함이 작업 중이라 초기화하지 않음");
+    if (this.mzClearing) return err("기함 초기화 중");
+    const off = new Set(shared("hansol.mzCrewOff")?.[cur.key] ?? []), over = new Set(crewOf(flag.id, fleet).over.map((a) => a.id)), crew = fleet.filter((a) => a.id !== flag.id && !off.has(a.id) && !over.has(a.id)); // (as mzOrderFleet)
+    this.mzClearing = true; this.mzLog(`기함 초기화 · ${nameOf(flag)}`, FLAG_C);
+    c2.spawn(async (c3) => { let why; try { why = await clearFlag({ hc, sleep: (ms) => c3.sleep(ms) }, flag.address); } catch (e) { why = String(e?.message ?? e).slice(0, 80); } finally { this.mzClearing = false; }
+      if (why) { this.mzLog(`기함 초기화 실패 · ${why}`, ROSE); return err(why, c3); }
+      TOLD.set(flag.id, null); this.mzOrder(cur, new Set(crew.map((a) => a.id)), flag, c3, input, said, true); });
+    c2.notify();
+  }
   mzOrderFleet(cur, c2, input, text) {
     const so = this.mzPends().find((x) => x.key === cur.key), more = so ? String(text ?? input?.value() ?? "").trim() : "";
     if (more) { // 2026-12-15 its flagship is still starting: the order joins the briefing, sent once when it is ready (it went ahead of it, or launched a second flagship)
