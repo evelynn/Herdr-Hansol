@@ -195,7 +195,7 @@ const stationLine = () => { const [h, s] = hueSat(NEON); return s >= 0.4 && (h >
 // 2026-12-12 (user) the flagships are drawn ships: mosses/ship-<n>-<f>.png, cut from the design sheet (n 1-7 a ship, f 0 plain, 1-3 its engines glowing, 4 a neon outline
 // for hover, 5 an amber outline for a decision waiting, 6 the same in green for a report: made from 0 by tools/mosses-assets.py, SHIP_PAD wider on every side), facing right; a work space keeps its ship (a hash of its name). The state: two lights blinking out of step at its nose and stern; a decision
 // waiting: that amber outline blinking round it, over a soft amber glow; done: the green one, slow and calm. Pictures only change by opacity (loops), nothing is built again by frame.
-// At work: a neon light running round its outline (shipNeon, drawn by MzMoons).
+// At work: a neon light running round its outline (shipNeon, drawn by MzNeon).
 const SHIP_W = 162, SHIP_HS = [72, 102, 66, 97, 93, 106, 77], SHIP_PAD = 20; // each picture's size (all as wide); SHIP_PAD: the margin round pictures 5 and 6
 const shipOf = (key) => { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0) % SHIP_HS.length; };
 const shipBox = (n, k) => { const s = Math.min(125 / SHIP_W, 56 / SHIP_HS[n]) * k; return [Math.round(SHIP_W * s), Math.round(SHIP_HS[n] * s)]; }; // at most 125 x 56 at k 1
@@ -216,7 +216,7 @@ function flagSprite(n, k, st = "idle", hot = false) {
   return el.opacity(st === "idle" ? 0.6 : 1);
 }
 // 2026-12-15 (user: "외곽선을 따라 회전하는 푸른 네온", not its engines) a flagship at work: its outline faint, a light with a fading tail running along it, a lap in NEON_LAP.
-// The App's own loops only swing between two values, so MzMoons draws it, NEON_MS apart (about 17 a second). Each ship's tail is its own paths.
+// The App's own loops only swing between two values, so MzNeon draws it, NEON_MS apart (about 17 a second). Each ship's tail is its own paths.
 const NEON_LAP = 2400, NEON_MS = 60, NEON_TAIL = 0.42, NEON_BANDS = 8;
 /** The points of the closed line from a to b (laps, a < b; any lap). */
 const lapPart = (line, a, b) => { const N = line.length, at = (q) => { const i = Math.floor(q), f = q - i, p = line[((i % N) + N) % N], r = line[(((i + 1) % N) + N) % N]; return [p[0] + (r[0] - p[0]) * f, p[1] + (r[1] - p[1]) * f]; };
@@ -279,14 +279,12 @@ class MzMoons extends View {
   render() { return timed(this, () => this.draw()); }
   draw() {
     const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden(), ms = Date.now();
-    const atWork = (SCENE.flagSpots ?? []).filter((f) => f.st === "working" && ms - f.at >= SORTIE_MS && !SCENE.recalls?.some((o) => o.id === f.id)); // (shipNeon: not while it flies)
-    if (!SCENE.on || (!SCENE.bodies.length && !atWork.length)) return el;
+    if (!SCENE.on || !SCENE.bodies.length) return el;
     SCENE.nMoons = (SCENE.nMoons ?? 0) + 1; const k0 = this.kept;
-    if (!k0 || ms - k0.at > k0.step - NEON_MS / 2 || SCENE.fxUntil > ms || k0.bodies !== SCENE.bodies || k0.hot !== SCENE.hot) this.kept = { at: ms, bodies: SCENE.bodies, hot: SCENE.hot, ...this.moons(ms) }; // (the moons at their own pace, as ever: the neon's draws between lay the same paths again)
-    const { list, acts, step } = this.kept; SCENE.step = atWork.length || acts.some((a) => a.marks.length) ? Math.min(NEON_MS, step) : step;
+    if (!k0 || ms - k0.at > k0.step - NEON_MS / 2 || SCENE.fxUntil > ms || k0.bodies !== SCENE.bodies || k0.hot !== SCENE.hot) this.kept = { at: ms, bodies: SCENE.bodies, hot: SCENE.hot, ...this.moons(ms) }; // (the moons at their own pace, as ever: the marks' draws between lay the same paths again)
+    const { list, acts, step } = this.kept; SCENE.step = acts.some((a) => a.marks.length) || (step === 80 && neonShips(ms).length) ? Math.min(NEON_MS, step) : step; // (80: between the neon's ticks, the window would be redrawn at both)
     for (const [path, colour] of list) el.child(globalThis.window.paint_path(path, colour).absolute().inset_0());
     for (const a of acts) this.act(el, a, ms);
-    if (atWork.length) shipNeon(el, atWork, ms);
     return el;
   }
   /** What turns round a moon: its light arc (the App turns it), a mark for each sub-agent and shell. 2026-12-15 drawn here, at the moons' steps, not slid by the App in MzOrbit: a slide
@@ -440,6 +438,15 @@ const foldBox = (key, rows, open) => {
       .child(div().flex_none().text_size(11).font_family(KO).text_color(ask ? sc("blocked") : bn("#8fa4bf")).child(top.el || "")));
 };
 
+// The lights of the flagships at work (shipNeon), a view of its own over the moons (2026-12-17, #114): the moons' view was drawn at the neon's pace too, all its paths laid again only for it.
+// With none at work it never draws; where a ship was put elsewhere it follows with MzOrbit. Its ticks are the moons' own or fall on them (40, 60, 120 ms): every view's redraw is the whole window's.
+const neonShips = (ms) => (SCENE.flagSpots ?? []).filter((f) => f.st === "working" && ms - f.at >= SORTIE_MS && !SCENE.recalls?.some((o) => o.id === f.id)); // (not while it flies)
+class MzNeon extends View {
+  init(_p, cx) { beat(this, cx, (t) => !this.lit && !neonShips(t).length ? Infinity : SCENE.flagSpots !== this.spots ? ORBIT_MS : Math.min(NEON_MS, SCENE.step ?? NEON_MS)); }
+  render() { return timed(this, () => this.draw()); }
+  draw() { const ms = Date.now(), ships = SCENE.on ? neonShips(ms) : [], el = div().absolute().left(0).top(0).w(SCENE.w).h(SCENE.h).overflow_hidden(); this.lit = ships.length > 0; this.spots = SCENE.flagSpots; if (this.lit) shipNeon(el, ships, ms); return el; }
+}
+
 // What the floor's scene is made of (mzScene: the planets, the names, the plates), as its own view: the largest part of a floor's draw, made right after it (SCENE.els: what to make, new at each of them).
 class MzScene extends View {
   init(_p, cx) { beat(this, cx, () => SCENE.els !== this.els ? 15 : Infinity); }
@@ -507,6 +514,7 @@ export class MossesPart {
   mzStartTimer(cx) {
     try { this.mzOrbit = cx.new(MzOrbit); } catch (e) { this.mzOrbit = null; }
     try { this.mzMoons = cx.new(MzMoons); } catch (e) { this.mzMoons = null; }
+    try { this.mzNeon = cx.new(MzNeon); } catch (e) { this.mzNeon = null; }
     try { this.mzSceneV = cx.new(MzScene); } catch (e) { this.mzSceneV = null; }
     try { this.mzMain = cx.new(MzMain); } catch (e) { this.mzMain = null; }
     try { this.mzStatus = cx.new(MzStatus); } catch (e) { this.mzStatus = null; }
@@ -935,6 +943,7 @@ export class MossesPart {
     if (PW > 0) { this.mzScene(root, X, SY, PW, SH, systems, this.mzLit(list, sel), cur);
       this.ph("mz-carrier");
       if (this.mzMoons) root.child(div().absolute().left(X).top(SY).w(0).h(0).child(this.mzMoons)); // 2026-12-12 user: the carrier on top: the satellites under it, MzOrbit (its beams, the hub's flash) over it
+      if (this.mzNeon) root.child(div().absolute().left(X).top(SY).w(0).h(0).child(this.mzNeon));
 { const K0 = carrierK(PW), narrow = carrierNarrow(PW), K = !cur && m.cl?.hub ? K0 * this.mzMainSize() : Math.min(K0, Math.max(0.4, (HEAD + 10) / STATION_H)), CW = Math.round(STATION_W * K), CH = Math.round(STATION_H * K), tx = PW - CW - (narrow ? 20 : 34), ty = narrow ? 6 : TOP + (HEAD - CH) / 2 - SY; // (tx, ty: its place in a system, the title row on the right; narrow: no room there, a smaller ship in the scene's top right corner) // the carrier (the middle, MOSSES · 메인시스템); the orders leave from its centre
         const hub = !cur && m.cl?.hub, kx = hub ? hub[0] - CW / 2 : tx, ky = hub ? hub[1] - CH / 2 : ty; // 2026-12-12 user: in the cluster the carrier sits in the middle, the work spaces on a ring round it (mosses-model.js clusterRooms keeps them off it)
         const asks = this.mzAsks(systems), cs = this.mzCarrierState(asks.length); Object.assign(MAIN, { look: cs.look, k: K, ready: now - m.bootAt >= BOOT_MS }); const lw = Math.min(316, (hub ? PW - 161 : tx) - 24 - 640) /* (161: the picture in the middle takes nothing from the title row, whatever its size) */, askN = Math.min(asks.length, lw >= 180 ? 2 : 1), logs = lw >= 180 && askN < 2 ? m.log.slice(askN - 2) : []; const nRep = (m.fresh ?? []).length, plate = mainLog(lw, hub ? PW - 12 : tx - 10, cs.text, nRep); // the carrier at work: engines and deck lights faster, its state and last comm lines beside it (real values: mzCarrierState, mzLog); a narrow window: the state only
