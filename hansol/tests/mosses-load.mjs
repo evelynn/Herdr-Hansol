@@ -39,9 +39,9 @@ export const HOST = { agents: [], terminals: [] }; export { shared, setShared, s
 export const ${[...new Set(used)].filter((n) => !["shared", "setShared", "spaces", "View", "agents", "terminals", "panes"].includes(n)).map((n) => `${n} = blank()`).join(", ")};`);
     writeFileSync(join(dir, "actions.js"), readFileSync(new URL("actions.js", SRC))); writeFileSync(join(dir, "main.js"), t.replace(/from "(?!\.\/(?:actions|common)\.js)[^"]+"/g, 'from "./main-stub.mjs"')); }
   const main = await import(pathToFileURL(join(dir, "main.js")).href), { HOST } = await import(pathToFileURL(join(dir, "main-stub.mjs")).href);
-  const m = await import(pathToFileURL(join(dir, "mosses.js")).href), tw = await import(pathToFileURL(join(dir, "terminal-window.js")).href), s = await import(pathToFileURL(join(dir, "stub.mjs")).href);
+  const m = await import(pathToFileURL(join(dir, "mosses.js")).href), again = await import(pathToFileURL(join(dir, "mz-deliver.js")).href + "?again"), tw = await import(pathToFileURL(join(dir, "terminal-window.js")).href), s = await import(pathToFileURL(join(dir, "stub.mjs")).href);
   rmSync(dir, { recursive: true, force: true });
-  return { ...tw, ...m, OVER: s.OVER, FILES: s.FILES, READS: s.READS, PROPS: s.PROPS, Hud: main.default, HOST, BAD: s.BAD, HC: s.HC, SHARED: s.SHARED, SPACES: s.SPACES, RUNS: s.RUNS, SENDS: s.SENDS, TOASTS: s.TOASTS, LOG: s.LOG, div: s.div };
+  return { ...tw, ...m, deliverAgain: again.deliverTick, OVER: s.OVER, FILES: s.FILES, READS: s.READS, PROPS: s.PROPS, Hud: main.default, HOST, BAD: s.BAD, HC: s.HC, SHARED: s.SHARED, SPACES: s.SPACES, RUNS: s.RUNS, SENDS: s.SENDS, TOASTS: s.TOASTS, LOG: s.LOG, div: s.div };
 }
 
 // The whole floor is drawn (mossesFloor) on a clock of the test's own.

@@ -82,6 +82,27 @@ class OrderCheckTest(unittest.TestCase):
     def test_a_queued_order_with_a_picture_is_found(self):
         self.assertTrue(self.look({'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': T1, 'content': [{'type': 'text', 'text': '[기함 지령 #7] 일'}, {'type': 'image'}]})[0])
 
+    # 2026-12-16 #58: an order given during a /clear waits in the old session's queue and is taken by the new one
+    def test_taken_by_the_old_session_only_when_submitted_there(self):
+        queued = {'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': T1, 'content': '[기함 지령 #7] 일'}
+        for entries, taken in [((queued,), False), (({**queued, 'content': None},), False), ((user('[기함 지령 #7] 일'),), True)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                file = Path(tmp) / 's.jsonl'
+                file.write_text('\n'.join(json.dumps(e, ensure_ascii=False) for e in entries), encoding='utf-8')
+                self.assertEqual(mod.look(file, 7, SINCE, taken=True)[0], taken)
+
+    def test_the_role_and_the_clear_of_a_session(self):
+        def facts(*entries):
+            with tempfile.TemporaryDirectory() as tmp:
+                file = Path(tmp) / 's.jsonl'
+                file.write_text('\n'.join(json.dumps(e, ensure_ascii=False) for e in entries), encoding='utf-8')
+                return mod.session_facts(file)
+        role = '[기함 역할 #7] 다시 ⏎ # 기함 역할 ⏎ hc label t1 mz.done.<번호>=1'
+        self.assertEqual(facts(user('[기함 지령 #7] 일')), (False, None))
+        self.assertEqual(facts(user('<command-name>/clear</command-name>', T0), user(role)), (True, mod.col.iso_ms(T0)))
+        self.assertEqual(facts({'type': 'assistant', 'timestamp': T1, 'message': {'content': [{'type': 'text', 'text': role}]}})[0], False)
+        self.assertIsNone(facts({'type': 'user', 'timestamp': T1, 'message': {'content': None}, 'x': 'mz.done.'})[0])
+
     def test_the_terminal_s_own_claude_not_one_it_started(self):
         table = {100: (1, 'pwsh.exe'), 200: (100, 'claude.exe'), 300: (200, 'bash.exe'), 1000: (300, 'claude.exe')}
         self.assertEqual(mod.col.session_for(100, table, {1000: {'sessionId': 'nested'}, 200: {'sessionId': 'main'}})[1]['sessionId'], 'main')
