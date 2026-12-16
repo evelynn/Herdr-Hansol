@@ -10,7 +10,7 @@ async function scene(status, inside = false) {
   SHARED.set("hansol.mzFlag", { "app:One": "u0" }); part.mz.sorties = new Map([["app:One", { key: "app:One", flag: "u0", ids: [], crew: ["u1"], flow: [], backAt: null }]]);
   const real = Date.now, paint0 = globalThis.window.paint_path; let clock = 1800000000000, seen = []; Date.now = () => clock;
   globalThis.window.paint_path = (p, c) => { for (const pts of p.polys ?? []) seen.push({ c, w: p.w, pts }); return paint0(p, c); };
-  part.mzScene(div(), 20, 78, 1000, 900, [s], null, inside ? s : null); SCENE.carrier = inside ? [940, -30] : [500, 450]; Object.assign(MAIN, { look: "idle", k: inside ? 0.6 : 1.3, ready: true, at: 1 }); SCENE.fxUntil = 0; clock += 60000;
+  part.mzScene(div(), 20, 78, 1000, 900, [s], null, inside ? s : null); SCENE.carrier = inside ? [940, -30] : part.mz.cl.hub; Object.assign(MAIN, { look: "idle", k: inside ? 0.6 : 1.3, ready: true, at: 1 }); SCENE.fxUntil = 0; clock += 60000;
   const views = { orbit: new L.MzOrbit(), moons: new L.MzMoons(), main: new L.MzMain() }, look = (v) => { seen = []; LOG.on = []; views[v].draw(); const els = LOG.on; LOG.on = null; return { els, seen }; };
   return { ...L, look, wait: (ms) => { clock += ms; }, now: () => clock, end: () => { Date.now = real; globalThis.window.paint_path = paint0; } };
 }

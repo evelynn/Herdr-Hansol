@@ -267,9 +267,9 @@ test("a flagship already on duty that was told its crew (from before this): the 
   withRole(w); w.order("하나"); await w.later(10); w.setFlag(w.system("Alpha"), null); w.setFlag(w.system("Alpha"), ID); w.order("둘"); await w.later(10); assert.equal(roles(w), 0); assert.equal(texts(w)[1], "[기함 지령 #2] 둘");
 }));
 
-test("the MAIN window says who does an order: the flagship itself, its crew by name, or not settled yet", () => on({}, async (w) => {
+test("the MAIN window says who does an order: the flagship itself, its crew by address, or not settled yet", () => on({}, async (w) => {
   const drawn = async () => { w.LOG.on = []; await w.run(0.5); const t = w.LOG.on.flatMap((e) => e.text); w.LOG.on = null; return t.filter((x) => String(x).startsWith("담당")); };
-  w.SHARED.set("hansol.mzCarrier", { sys: KEY }); w.SHARED.set("hansol.mzScreen", "carrier"); w.order("일"); await w.later(5); assert.deepEqual([...new Set(await drawn())], ["담당 · 아직 안 정함"]);
-  for (const [v, t] of [["self", "담당 · 기함 직접"], ["Alpha2,Alpha3", "담당 · Alpha 2, Alpha 3"], ["self,tGone", "담당 · 기함 직접, tGone"]]) { w.list[0].labels = { "mz.plan.1": v }; await w.run(2); assert.deepEqual([...new Set(await drawn())], [t]); assert.equal(w.rec().plan, v); }
+  w.SHARED.set("hansol.mzCarrier", { sys: KEY }); w.SHARED.set("hansol.mzScreen", "carrier"); w.order("일"); await w.later(5); assert.deepEqual([...new Set(await drawn())], ["담당 · 미정"]);
+  for (const [v, t] of [["self", "담당 · 기함 직접"], ["Alpha2,Alpha3", "담당 · Alpha2, Alpha3"], ["self,tGone", "담당 · 기함 직접, tGone"]]) { w.list[0].labels = { "mz.plan.1": v }; await w.run(2); assert.deepEqual([...new Set(await drawn())], [t]); assert.equal(w.rec().plan, v); }
   w.list[0].labels = {}; await w.run(2); assert.equal(w.rec().plan, "self,tGone", "kept when the label is gone");
 }));

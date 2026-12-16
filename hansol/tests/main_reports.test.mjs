@@ -16,12 +16,14 @@ async function main(reports = {}, read = {}) {
 const T5 = "# 제목\n\n## 지령별 결과\n\n| 지령 | 담당 위성 | 결과 | 상태 |\n|---|---|---|---|\n" + [1, 2, 3, 4, 5].map((n) => `| #${n} 일 ${n} | t68 | 결과 ${n} (\`abc${n}\`) | 완료 |`).join("\n") + "\n\n## 남은 위험\n- 없음";
 
 test("the gist: the results table's rows as '#n 결과 · 상태', three at most and how many more; else the first paragraph; nothing: none", () => {
-  assert.deepEqual(reportGist(T5), { lines: ["#1 결과 1 (abc1) · 완료", "#2 결과 2 (abc2) · 완료", "#3 결과 3 (abc3) · 완료"], more: 2 });
+  const gist = (t) => { const { lines, more } = reportGist(t); return { lines, more }; };
+  assert.deepEqual(gist(T5), { lines: ["#1 결과 1 (abc1) · 완료", "#2 결과 2 (abc2) · 완료", "#3 결과 3 (abc3) · 완료"], more: 2 });
   assert.deepEqual(reportGist(T5, 9).lines.length, 5);
-  assert.deepEqual(reportGist("## 지령별 결과\n| 지령 | 결과 | 상태 |\n| --- | --- | --- |\n| 1. 그림 | 7장 a\\|b | **확인 완료** |"), { lines: ["7장 a|b · 확인 완료"], more: 0 }, "no number, a | in a cell");
-  assert.deepEqual(reportGist("# 제목\n\n- 첫 문단 `코드`\n이어서\n\n둘째 문단"), { lines: ["첫 문단 코드 이어서"], more: 0 });
-  assert.deepEqual(reportGist("# 제목\n\n## 지령별 결과\n\n없음\n"), { lines: ["없음"], more: 0 }, "a heading with no table: its words");
-  assert.deepEqual([reportGist(""), reportGist(null), reportGist("# 제목만")], [{ lines: [], more: 0 }, { lines: [], more: 0 }, { lines: [], more: 0 }]);
+  assert.deepEqual(gist("## 지령별 결과\n| 지령 | 결과 | 상태 |\n| --- | --- | --- |\n| 1. 그림 | 7장 a\\|b | **확인 완료** |"), { lines: ["7장 a|b · 확인 완료"], more: 0 }, "no number, a | in a cell");
+  assert.deepEqual(gist("# 제목\n\n- 첫 문단 `코드`\n이어서\n\n둘째 문단"), { lines: ["첫 문단 코드 이어서"], more: 0 });
+  assert.deepEqual(gist("# 제목\n\n## 지령별 결과\n\n없음\n"), { lines: ["없음"], more: 0 }, "a heading with no table: its words");
+  assert.deepEqual([gist(""), gist(null), gist("# 제목만")], [{ lines: [], more: 0 }, { lines: [], more: 0 }, { lines: [], more: 0 }]);
+  assert.deepEqual(reportGist(T5, 1).by, Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, `결과 ${n} (abc${n}) · 완료`])), "by: each order's own, past the first lines too"); assert.deepEqual(reportGist("## 지령별 결과\n| 지령 | 결과 | 상태 |\n|---|---|---|\n| #1·#2 | 고침 | 완료 |\n| #2 | 시험 | 완료 |").by, { 1: "고침 · 완료", 2: "고침 · 완료 / 시험 · 완료" });
 });
 
 test("none: nothing there; one comes: its title and gist, never its text; still unread; its file read once however often it is drawn", async () => {
@@ -39,9 +41,9 @@ test("확인: read; with none unread the latest's title alone, nothing to press,
   } finally { w.end(); }
 });
 
-test("several unread: each with its gist and buttons; 확인 marks that one only", async () => {
-  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째"), [P(3)]: R(3, "셋째") }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([0, 1, 2].map((k) => s.row(k)[2]), ["본문3", "본문2", "본문1"]); assert.equal(w.READS.length, 3);
-    s.press("mz-cv-rok-2"); s = await w.draw(); assert.deepEqual([w.read(), s.rows], [[P(1)], 2]); s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2]], [1, "본문2"]); } finally { w.end(); }
+test("several unread: the newest two with their gist and buttons, the rest a count that opens the REPORT window (2026-12-17 #106 B3); 확인 marks that one only", async () => {
+  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째"), [P(3)]: R(3, "셋째") }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2], s.row(1)[2]], [2, "본문3", "본문2"]); assert.equal(w.READS.length, 2); assert.ok(s.texts.includes("외 1장") && s.texts.includes("완료 보고서 · 안 읽음 3"));
+    s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual([w.read(), s.rows, s.row(0)[2], s.row(1)[2], s.has("mz-cv-rmore")], [[P(3)], 2, "본문2", "본문1", false]); s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2]], [1, "본문1"]); } finally { w.end(); }
 });
 
 test("크게 보기 opens the REPORT window on that report", async () => {

@@ -30,7 +30,7 @@ test("#102 #103: given while the report of the orders before them is written: st
 
 test("#104: stopped by the person after 9 s, nothing said of it: never done by itself, 멈춤 after 2 minutes, on its line, the badge, the ship and the middle picture; by hand it is done, 보고서 없음", on([104], async (w) => {
   w.turn("working"); await w.run(9); w.turn("idle"); await w.run(60); let s = await w.draw(); assert.ok(!s.text.some((t) => /멈춤/.test(t))); assert.equal(w.ship(), "working"); assert.ok(s.text.includes("기함 작업 중"));
-  await w.run(70); s = await w.draw(); assert.deepEqual(w.open(), [104]); assert.ok(s.text.includes("멈춤 · 완료 기록 없음") && s.text.includes("! 멈춤 · 확인") && s.get("mz-cv-ask-0")); assert.equal(w.ship(), "blocked"); assert.equal(w.MAIN.look, "decision");
+  await w.run(70); s = await w.draw(); assert.deepEqual(w.open(), [104]); assert.ok(s.text.includes("#104 멈춤") && s.text.includes("! 멈춤 · 확인") && s.get("mz-cv-ask-0")); assert.equal(w.ship(), "blocked"); assert.equal(w.MAIN.look, "decision");
   w.turn("working"); s = await w.draw(); assert.equal(w.ship(), "working"); assert.notEqual(w.MAIN.look, "decision"); w.turn("idle"); await w.run(130);
   const ev = { stop_propagation() {}, notify() {} }; (await w.draw()).get("mz-cv-done-0").click({}, ev); w.part.mz.past = KEY; await w.run(2); s = await w.draw(); assert.ok(s.text.includes("보고서 없음") && s.text.includes("기함 대기 중")); assert.equal(w.ship(), "idle");
 }));
@@ -98,4 +98,56 @@ test("a direct order during a mission: its flagship's crew still counts; one tha
   w.HC.on = (a) => (a[0] === "send" ? new Promise((r) => (end = () => r({ code: 1, stderr: "x" }))) : null); w.part.mzOrder(w.system("Alpha"), new Set(["app:Alpha3"]), null, w.cx, box); await w.run(4); assert.equal(st(), "working");
   box.v = "둘째 일"; w.part.mzPicks = new Map([[KEY, new Set(["app:Alpha2"])]]); end(); await w.run(1); assert.deepEqual([box.v, [...w.part.mzPicks.get(KEY)]], ["둘째 일", ["app:Alpha2"]]); assert.ok(w.log().some((t) => t === "보내지 못한 글 · 첫 일"));
   assert.equal(w.part.mzMissions().get(KEY).flag, F); w.list[1].status = "blocked"; w.HC.on = (a) => (a[0] === "send" ? { code: 1, stderr: "x" } : null); box.v = "셋째 일"; w.part.mzOrder(w.system("Alpha"), new Set(["app:Alpha2", "app:Alpha3"]), null, w.cx, box); await w.run(1); assert.deepEqual([box.v, [...w.part.mzPicks.get(KEY)]], ["셋째 일", ["app:Alpha2", "app:Alpha3"]], "one held, one failed: both stay");
+}));
+
+// 2026-12-17 (#106) B1 to B4: who has an order, what waits for the person and what is finished, without opening anything
+const EV = { stop_propagation() {}, notify() {}, timer: { after: (_m, f) => f(EV) } };
+test("B2: under the planet's name its most urgent order, who does it, how many more; not assigned yet; a press opens MAIN there", on([106], async (w) => {
+  w.SHARED.set("hansol.mzScreen", null); w.turn("working"); await w.run(3); const line = async () => (await w.draw()).get("mz-ol-0")?.text[0]; assert.equal(await line(), "#106 진행 · 담당 미정");
+  w.list[0].labels = { "mz.plan.106": "self,Alpha2" }; await w.run(3); assert.equal(await line(), "#106 진행 · 기함 직접, Alpha2"); assert.ok(!(await w.draw()).text.includes("3 Agents"));
+  w.give([107], { sent: { st: "failed", n: 3, id: F } }); await w.run(3); assert.equal(await line(), "#107 전달 실패 · 외 1건"); w.turn("blocked"); assert.equal(await line(), "#106 결정 필요 · 기함 직접, Alpha2 · 외 1건");
+  (await w.draw()).get("mz-ol-0").click({}, EV); assert.equal(w.SHARED.get("hansol.mzScreen"), "carrier"); assert.equal(w.SHARED.get("hansol.mzCarrier").sys, KEY);
+  w.SHARED.set("hansol.mzSysFold", { [KEY]: true }); assert.equal(await line(), "#106 결정 필요 · 기함 직접, Alpha2 · 외 1건", "folded too"); w.SHARED.set("hansol.mzView", { key: KEY }); await w.run(2); assert.equal(await line(), "#106 결정 필요 · 기함 직접, Alpha2 · 외 1건", "inside the system too");
+}));
+
+test("B2: an order of a flagship put down is told by that one, not by the one on duty", on([3, 4], async (w) => {
+  w.SHARED.set("hansol.mzOrders", { [KEY]: w.orders().map((o) => (o.n === 3 ? { ...o, to: "app:Alpha3" } : o)) }); w.turn("blocked"); w.turn("working", w.list[2]); await w.run(3); const s = await w.draw(); assert.deepEqual([s.get("mz-cv-d-0-o0").text, s.get("mz-cv-d-0-o1").text], [["#4 결정 필요"], ["#3 진행"]]);
+}));
+
+test("B2: one waiting its turn while the crew does another is no 멈춤: the line, the rows and the ship say the same; a failed one is never what a stopped flagship is asked about", on([106, 107], async (w) => {
+  w.SHARED.set("hansol.mzOrders", { [KEY]: w.orders().map((o) => ({ ...o, plan: o.n === 106 ? "Alpha2" : "self" })) }); w.turn("done"); w.turn("working", w.list[1]); w.turn("idle", w.list[2]); await w.run(200); let s = await w.draw(); assert.deepEqual([s.get("mz-cv-d-0-o0").text[0], s.get("mz-cv-d-0-o1").text[0], s.get("mz-ol-0").text[0], w.ship()], ["#107 진행", "#106 진행", "#107 진행 · 기함 직접 · 외 1건", "working"]);
+  w.turn("idle", w.list[1]); w.give([108], { sent: { st: "failed", n: 3, id: F } }); await w.run(130); s = await w.draw(); assert.deepEqual([s.get("mz-cv-d-0-o0").text[0], s.get("mz-cv-d-0-o1").text[0], s.get("mz-cv-d-0-o2").text[0]], ["#108 전달 실패", "#107 멈춤", "#106 멈춤"]); assert.ok(s.text.includes("#107 멈춤 · 일 107"));
+}));
+
+test("B1: what waits for the person, with what it asks, by the middle picture and on top of MAIN: the flagship, its crew, a stopped one; a press opens that terminal", on([104], async (w) => {
+  w.turn("working"); const c = w.list[1], b = w.list[4]; Object.assign(c, { status: "blocked", blocked_msg: "answer: 며칠 보관할까요?", since: Date.now() - 9 }); Object.assign(b, { status: "blocked", since: Date.now() }); await w.run(1); let s = await w.draw();
+  assert.ok(s.text.includes("결정 필요 2")); assert.equal(w.MAIN.look, "decision"); assert.equal(w.ship(), "working", "the ship says its own"); assert.ok(s.get("mz-cv-q-0") && s.get("mz-cv-q-1") && !s.get("mz-cv-q-2")); assert.ok(s.text.includes("며칠 보관할까요?") && s.text.includes("Alpha · 며칠 보관할까요?") && s.text.includes("Beta · 승인 대기"));
+  const opened = []; w.part.mzOpen = (a) => opened.push(a.id); for (const id of ["mz-ask-0", "mz-cv-q-0", "mz-cv-ask-0", "mz-cv-ask-1"]) s.get(id).click({}, EV); assert.deepEqual(opened, [c.id, c.id, c.id, b.id]);
+  c.status = b.status = "idle"; w.turn("idle"); await w.run(130); s = await w.draw(); assert.ok(s.text.includes("결정 필요 1") && s.text.includes("#104 멈춤 · 일 104") && s.text.includes("Alpha · #104 멈춤 · 일 104"));
+  for (const a of w.list) a.status = "blocked"; s = await w.draw(); assert.ok(s.text.includes("결정 필요 5") && s.text.includes("외 2건") && !s.get("mz-cv-q-3")); for (const a of w.list) a.status = "working"; s = await w.draw(); assert.ok(!s.get("mz-cv-q-0") && !s.get("mz-ask-0")); assert.notEqual(w.MAIN.look, "decision");
+}));
+
+test("B3: an ended order is gone from the list; its number is on its report, under the planet and in 지난 지령 with its own result", on([88, 89], async (w) => {
+  w.turn("working"); await w.run(3); w.files.push("통합-1.md"); w.FILES.set(P("1"), "# [통합 보고] 제목\n\n## 지령별 결과\n\n| 지령 | 담당 위성 | 결과 | 상태 |\n|---|---|---|---|\n| #88 | t1 | 버튼 고침 | 완료 |\n| #89 | t2 | 문서 고침 | 완료 |"); w.turn("done"); await w.run(4); let s = await w.draw();
+  assert.ok(!s.get("mz-cv-o-o0") && s.text.includes("진행 중 0") && s.text.includes("#88·#89 제목")); assert.deepEqual(s.get("mz-or-0").text, ["#88·#89 끝남 · 보고서 1"]); s.get("mz-or-0").click({}, EV); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P("1")); w.SHARED.set("hansol.mzReportRead", { [P("1")]: 1 });
+  (await w.draw()).get("mz-cv-past").click({}, EV); await w.draw(); s = await w.draw(); assert.deepEqual([s.get("mz-cv-res-0").text, s.get("mz-cv-res-1").text], [["문서 고침 · 완료"], ["버튼 고침 · 완료"]]); assert.ok(s.text.includes("#89 일 89") && s.get("mz-cv-orep-0")); assert.ok(!s.get("mz-or-0") && s.text.includes("3 Agents"), "read: as before");
+}));
+
+test("B3: a report that has no row of the order (kept under it by its time) shows no other order's result; one without a table, its first words", on([90, 91], async (w) => {
+  w.SHARED.set("hansol.mzOrders", { [KEY]: w.orders().map((o) => ({ ...o, endAt: 5, reps: [P(o.n)] })) }); w.FILES.set(P(90), T([88, "진행 중"])); w.FILES.set(P(91), "# 제목\n\n다 고침"); w.files.push("통합-90.md", "통합-91.md"); w.SHARED.set("hansol.mzReports", Object.fromEntries([90, 91].map((n) => [P(n), { sys: KEY, space: "Alpha", at: n, title: "제목", nos: [] }])));
+  (await w.draw()).get("mz-cv-past").click({}, EV); await w.draw(); const s = await w.draw(); assert.deepEqual([s.get("mz-cv-res-0").text, s.get("mz-cv-res-1")], [["다 고침"], undefined]);
+}));
+
+test("B1: a flagship put down with its order open and stopped is asked about too; an old order whose flagship is gone says so in every view", on([7], async (w) => {
+  w.SHARED.set("hansol.mzFlag", { [KEY]: "app:Alpha2" }); w.turn("idle"); await w.run(130); let s = await w.draw(); assert.ok(s.text.includes("결정 필요 1") && s.text.includes("#7 멈춤 · 일 7")); assert.equal(w.MAIN.look, "decision"); assert.equal(s.get("mz-cv-d-0-o0").text[0], "#7 멈춤");
+  w.SHARED.set("hansol.mzOrders", { [KEY]: [{ at: Date.now() - 300000, n: 8, text: "옛 지령" }] }); w.SHARED.set("hansol.mzFlag", { [KEY]: "app:gone" }); await w.run(90); s = await w.draw(); assert.deepEqual([s.get("mz-ol-0").text[0], s.get("mz-cv-d-0-o0").text[0], s.get("mz-cv-st-0").text[0]], ["#8 기함 종료됨", "#8 기함 종료됨", "기함 종료됨"]);
+}));
+
+test("B2: too long for its place, the order's words are cut, the reports and approvals after it are not", on([106], async (w) => {
+  w.list[1].status = "blocked"; w.write(1, 1); w.turn("done"); await w.run(4); const s = await w.draw(), ol = s.get("mz-ol-0").did, or = s.get("mz-or-0"); assert.ok(ol.truncate && ol.min_w && !ol.flex_none); assert.ok(or.did.flex_none && or.text[0] === "보고서 1" && s.text.includes("승인 대기 1"));
+  const at = () => [w.SCENE.flagSpots[0].x, w.SCENE.flagSpots[0].y], was = at(); w.SHARED.set("hansol.mzOrders", {}); w.list[1].status = "idle"; await w.run(2); await w.draw(); assert.deepEqual(at(), was, "the ship stays where it is whatever the line says");
+}));
+
+test("B4: MAIN's rows say number and state of each open order, six at most", on([1, 2, 3, 4, 5, 6, 7, 8], async (w) => {
+  w.turn("working"); await w.run(2); w.give([9], { sent: { st: "send", n: 0, t: Date.now(), id: F } }); const s = await w.draw(); assert.equal(s.get("mz-cv-d-0-o1").text[0], "#8 진행"); assert.match(s.get("mz-cv-d-0-o0").text[0], /^#9 보내는 중$/); assert.ok(!s.get("mz-cv-d-0-o6") && s.text.includes("외 3건"));
 }));

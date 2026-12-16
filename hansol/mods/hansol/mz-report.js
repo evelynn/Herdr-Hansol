@@ -49,13 +49,14 @@ export function reportOrders(text) {
 export const reportOf = (o, reports) => (reports ?? []).find((r) => o.n && r.nos?.includes(o.n)) ?? (reports ?? []).find((r) => !r.nos?.length && o.reps?.includes(r.path)) ?? null;
 
 /** 2026-12-15 (user) a report's gist in the MAIN drawer: each row of its "## 지령별 결과" table as "#n 결과 · 상태", n rows at most (more: how many left out);
- *  without such a table, its first paragraph as one line. -> { lines, more } */
+ *  without such a table, its first paragraph as one line. by: an order's number -> what the table says of that one (2026-12-17 #106, the 지난 지령 rows), null without a table. -> { lines, more, by } */
 export function reportGist(text, n = 3) {
-  const ls = linesOf(text), rows = resultRows(text).map((r) => [/#\d+/.exec(r.order)?.[0], r.result].filter(Boolean).join(" ") + (r.state ? ` · ${r.state}` : ""));
-  if (rows.length) return { lines: rows.slice(0, n), more: Math.max(0, rows.length - n) };
+  const ls = linesOf(text), table = resultRows(text), by = {}, rows = table.map((r) => [/#\d+/.exec(r.order)?.[0], r.result].filter(Boolean).join(" ") + (r.state ? ` · ${r.state}` : ""));
+  for (const r of table) for (const k of rowOrders(r.order)) by[k] = (by[k] ? by[k] + " / " : "") + [r.result, r.state].filter(Boolean).join(" · ");
+  if (rows.length) return { lines: rows.slice(0, n), more: Math.max(0, rows.length - n), by };
   const i = ls.findIndex((l) => l.trim() && !/^\s*(#|\||---|```)/.test(l)), para = [];
   if (i >= 0) for (const l of ls.slice(i)) { if (!l.trim() || /^\s*(#|\|)/.test(l)) break; para.push(plain(l.replace(/^\s*[-*]\s+/, ""))); }
-  return { lines: para.length ? [para.join(" ")] : [], more: 0 };
+  return { lines: para.length ? [para.join(" ")] : [], more: 0, by: null };
 }
 
 /** What the viewer renders: at most SHOW_MAX characters, with a note when cut. */
@@ -176,6 +177,17 @@ export function ackOrders(orders, units, now) {
 }
 /** Who does it, as its line says: "기함 직접", the crew by name (names: address -> name; gone: its address), null: nothing said. */
 export const planText = (plan, names) => String(plan ?? "").split(/[,\s]+/).filter(Boolean).map((p) => (p === "self" ? "기함 직접" : names?.(p) ?? p)).join(", ") || null;
+/** 2026-12-17 (#106, B2 B4) An open order's state in a word, the same in every view. st: how it stands (standOf), once it has arrived. */
+export function orderWord(o, st) { const s = sentMark(o); return s ? (s.bad ? "전달 실패" : o.sent.hold ? "보류" : "보내는 중") : st === "decision" ? "결정 필요" : st === "stopped" ? "멈춤" : st === "gone" ? STAND.gone : "진행"; }
+const URGENT = ["결정 필요", "전달 실패", STAND.gone, "멈춤", "보류", "보내는 중"];
+/** A work space's open orders (oldest first, each with its word) as one line: the most urgent one, the newest of those. -> { text, word }, null: none. */
+export function orderLine(rows) {
+  const rank = (o) => { const i = URGENT.indexOf(o.word); return i < 0 ? URGENT.length : i; }, top = [...(rows ?? [])].reverse().sort((a, b) => rank(a) - rank(b))[0]; if (!top) return null;
+  const who = planText(top.plan) ?? (top.word === "진행" ? "담당 미정" : null);
+  return { word: top.word, text: [[top.n && `#${top.n}`, top.word].filter(Boolean).join(" "), who, rows.length > 1 && `외 ${rows.length - 1}건`].filter(Boolean).join(" · ") };
+}
+/** The orders' numbers before a title: "#1", "#1·#2", "#1 외 3건"; "": none. */
+export const nosText = (nos) => (!nos?.length ? "" : nos.length > 2 ? `#${nos[0]} 외 ${nos.length - 1}건` : nos.map((n) => `#${n}`).join("·"));
 /** The next order's number: one count over every work space (a flagship moved to another one never ends an order of that one's). */
 export const nextOrderNo = (all) => 1 + Math.max(0, ...Object.values(all ?? {}).flatMap((l) => (l ?? []).map((o) => o.n ?? 0)));
 /** An order marked by hand (at: its time, the order's id in its system): "done" | "open" (in progress again) | "keep" | null (the mark off). */

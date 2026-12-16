@@ -13,7 +13,7 @@ test("the picture follows the real state: decision over sending over waiting ove
     assert.equal(await look(), "idle"); const m = w.part.mz, flag = w.list[0];
     (m.ordered ??= new Map()).set(w.list[1].id, { at: Date.now(), work: false }); assert.equal(await look(), "waiting");
     m.sending = 1; assert.equal(await look(), "sending");
-    w.list[1].status = "blocked"; assert.equal(await look(), "sending", "a satellite's approval is not the flagship's question"); w.list[1].status = "idle";
+    w.list[1].status = "blocked"; assert.equal(await look(), "decision", "a satellite's approval too (2026-12-17 #106 B1)"); w.list[1].status = "idle"; assert.equal(await look(), "sending");
     w.SHARED.set("hansol.mzFlag", { "app:Alpha": flag.id }); flag.status = "blocked"; assert.equal(await look(), "decision");
     flag.status = "idle"; assert.equal(await look(), "sending"); m.sending = 0; m.ordered.clear(); assert.equal(await look(), "idle"); assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
