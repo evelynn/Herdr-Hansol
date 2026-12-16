@@ -29,14 +29,14 @@ test("an order held 58.5 s by a draft in the flagship's box still goes, once, an
   } finally { u.end(); }
 });
 
-test("the launch: its role file, no edit tools, the order last on one line; one over 8,000 characters goes by hc send once it is ready", async () => {
+test("the launch: its role file, its tools all on (#106), the order last on one line; one over 8,000 characters goes by hc send once it is ready", async () => {
   const w = await world(); try {
     launch(w, "첫 줄\n‘둘째’ 줄"); const v = argv(w);
-    assert.deepEqual(v.slice(0, 5), ["claude", "--allowedTools=Bash(hc:*)", "--disallowedTools=Edit,Write,NotebookEdit", "--append-system-prompt-file", ROLE]); assert.equal(v.length, 6);
-    assert.ok(v[5].startsWith("[기함 지령 #1] 첫 줄 ⏎ '둘째' 줄 ⏎ 행성계: Alpha"), v[5].slice(0, 80)); assert.ok(!/[\n‘’]/.test(v[5]), "PowerShell ends a '…' string at a curly quote too"); assert.ok(v[5].includes("- Alpha2 · Alpha 2"));
+    assert.deepEqual(v.slice(0, 4), ["claude", "--allowedTools=Bash(hc:*)", "--append-system-prompt-file", ROLE]); assert.equal(v.length, 5); assert.ok(v[4].includes('--append-system-prompt-file "/app/mods/hansol/crew-role.md" "<승무원에게 시킬 일>"'));
+    assert.ok(v[4].startsWith("[기함 지령 #1] 첫 줄 ⏎ '둘째' 줄 ⏎ 행성계: Alpha"), v[4].slice(0, 80)); assert.ok(!/[\n‘’]/.test(v[4]), "PowerShell ends a '…' string at a curly quote too"); assert.ok(v[4].includes("- Alpha2 · Alpha 2"));
   } finally { w.end(); }
   const u = await world(); try {
-    const name = launch(u, "긴 지령 " + "가".repeat(8001)), a = { ...u.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }; assert.equal(argv(u).length, 5, "not an argument"); u.list.push(a);
+    const name = launch(u, "긴 지령 " + "가".repeat(8001)), a = { ...u.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }; assert.equal(argv(u).length, 4, "not an argument"); u.list.push(a);
     await u.run(2); assert.equal(u.SENDS.length, 0, "not while it starts"); a.status = "idle"; await u.run(3); assert.deepEqual(u.SENDS.map((s) => s[0]), ["tNew"]); assert.match(u.SENDS[0][1], /^\[기함 지령 #1\] 긴 지령 .*지령 전문: /);
   } finally { u.end(); }
 });
@@ -90,6 +90,16 @@ test("not seen at all in 90 s: given up, an ordinary satellite then, and the nex
   } finally { w.end(); }
 });
 
+test("slow to start, its terminal there (2026-12-17 #106): said once, waited for, no second launch; it joins when it shows; never: given up after 10 minutes, its first order unsure", async () => {
+  for (const shows of [true, false]) { const w = await world(); try {
+    const name = launch(w), tab = { name, id: "t" }; w.SPACES[0].tabs.push(tab); await w.run(150); const late = () => w.log().filter((t) => t.startsWith("기함이 늦음")).length;
+    assert.deepEqual([late(), w.log().filter((t) => t.startsWith("기함 출격 실패")).length, w.TOASTS.filter((t) => t.title === "기함이 아직 나타나지 않음").length], [1, 0, 1]);
+    w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, "둘째"); assert.equal(w.RUNS.filter(([c]) => c === "tab.new").length, 1, "no second one");
+    if (shows) { w.list.push({ ...w.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }); await w.run(8); assert.equal(w.SHARED.get("hansol.mzFlag")["app:Alpha"], "app:new"); assert.deepEqual(w.SENDS.map((s) => s[1]), ["[기함 지령 #2] 둘째"]); assert.equal(w.SHARED.get("hansol.mzOrders")["app:Alpha"][0].sent.st, "ok"); }
+    else { await w.run(460); assert.ok(w.log().some((t) => t.startsWith("기함 출격 실패"))); assert.deepEqual(w.SHARED.get("hansol.mzOrders")["app:Alpha"].map((o) => [o.sent.st, o.sent.unsure]), [["failed", true], ["failed", false]]); }
+  } finally { w.end(); } }
+});
+
 test("put down while it starts: what waits for it is not sent; a launch in the same minute does not take the old terminal", async () => {
   const w = await world(); try {
     const name = launch(w), old = { ...w.agent("Alpha", 9), id: "app:old", address: "tOld", name, tab: name, status: "idle" }; w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, "둘째"); w.list.push(old); await w.run(5);
@@ -124,7 +134,7 @@ test("orders are numbered, and one its flagship labels done leaves the open ones
     const order = (t) => { w.part.mzOrderFleet(w.system("Alpha"), w.cx, null, t); return w.SENDS.at(-1)[1]; }; w.SHARED.set("hansol.mzOrders", { ...w.SHARED.get("hansol.mzOrders"), "app:Beta": [{ at: 5, n: 7, text: "x" }] });
     order("셋째 지령"); await w.run(1); order("넷째 지령"); await w.run(1); const sent = w.SENDS.slice(-2).map((s) => s[1]); assert.ok(sent[0].startsWith("[기함 지령 #8] 셋째 지령")); assert.equal(sent[1], "[기함 지령 #9] 넷째 지령", "nothing said twice");
     const open = () => w.SHARED.get("hansol.mzOrders")["app:Alpha"].filter((o) => !o.endAt).map((o) => o.n); assert.deepEqual(open(), [1, 2, 8, 9]);
-    a.labels = { "mz.done.2": "1", "mz.done.8": "1" }; await w.run(1); assert.deepEqual(open(), [1, 9]); await w.run(2); assert.deepEqual(open(), [1, 9]);
+    a.labels = { "mz.done.2": "1", "mz.done.8": "1" }; await w.run(2); assert.deepEqual(open(), [1, 9]); await w.run(2); assert.deepEqual(open(), [1, 9]);
   } finally { w.end(); }
 });
 

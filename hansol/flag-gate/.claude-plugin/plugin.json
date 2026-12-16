@@ -1,0 +1,8 @@
+{
+  "name": "flag-gate",
+  "version": "0.2.0",
+  "description": "Tells a Herdr-Hansol flagship an order's number, how to record who does it, its crew and its open orders",
+  "author": {
+    "name": "Evelyn"
+  }
+}

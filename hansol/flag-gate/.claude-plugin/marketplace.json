@@ -1,0 +1,15 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
+  "name": "flag-gate",
+  "description": "Herdr-Hansol: a short note beside an order to a flagship",
+  "owner": {
+    "name": "Evelyn"
+  },
+  "plugins": [
+    {
+      "name": "flag-gate",
+      "description": "The order's number, the mz.plan record, the crew and the open orders, for flagship sessions only",
+      "source": "./"
+    }
+  ]
+}

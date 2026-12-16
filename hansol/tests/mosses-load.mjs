@@ -54,11 +54,11 @@ export async function world(source) {
   SPACES.push({ id: "s1", name: "Alpha", tabs: [] }, { id: "s2", name: "Beta", tabs: [] });
   const items = source?.(L, list) ?? (() => list.map((a) => ({ ...a })));
   const jobs = [], cx = { timer: { after: (_ms, f) => jobs.push(f) }, notify() {}, spawn: (f) => f(cx) };
-  const part = Object.create(MossesPart.prototype); Object.assign(part, { ph() {}, floorTail: () => null, fitMargin: () => 0, items }); const orbit = new MzOrbit();
+  const part = Object.create(MossesPart.prototype); Object.assign(part, { isMosses: () => true, ph() {}, floorTail: () => null, fitMargin: () => 0, items }); const orbit = new MzOrbit();
   const draw = async () => { part.mossesFloor(div(), items(), null, { width: 1500, height: 1000 }, false, cx); for (const f of jobs.splice(0)) f(cx); orbit.draw(); await new Promise((r) => setImmediate(r));
     return { moons: SCENE.bodies.map((b) => b.a.id), ships: SCENE.flagSpots.map((f) => ({ ...f })), places: JSON.stringify([...(part.mz.platesAt ?? [])]), keys: [...new Set(SCENE.orbits.map((o) => o.src))].length, orbits: JSON.stringify(SCENE.orbits.map((o) => [o.cx, o.cy, o.nr])) }; };
-  const run = async (sec, see = () => {}) => { let r; for (let i = 0; i < sec * 2; i++) { clock += 500; r = await draw(); see(r); } return r; };
+  const run = async (sec, see = () => {}) => { let r; for (let i = 0; i < sec * 2; i++) { clock += 500; if (clock % 2000 === 0) { part.mzKeep(cx); for (const f of jobs.splice(0)) f(cx); await new Promise((r2) => setImmediate(r2)); } r = await draw(); see(r); } return r; };
   const system = (t) => part.mzSystems(items()).systems.find((s) => s.title === t);
   await run(5);
-  return { ...L, part, cx, list, agent, run, system, log: () => part.mz.log.map((l) => l.text), end: () => { Date.now = real; } };
+  return { ...L, part, cx, list, agent, run, tick: (ms) => { clock += ms; }, system, log: () => part.mz.log.map((l) => l.text), end: () => { Date.now = real; } };
 }

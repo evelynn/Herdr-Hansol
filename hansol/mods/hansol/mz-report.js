@@ -2,7 +2,7 @@
 // (told once in its first briefing, mz-command.js); the carrier finds them when the flagship stops working and shows them (mosses.js mzReportView).
 // Pure (no herdr calls). Test: tests/mz_report.test.mjs. Design: docs/mosses-theme.md "기함 보고서".
 
-import { DONE_LABEL } from "./mz-command.js";
+import { DONE_LABEL, PLAN_LABEL } from "./mz-command.js";
 
 export const REPORT_DIR = ".mosses/reports";
 export const SHOW_MAX = 200 * 1024; // the viewer renders this much of a report (readTextFile reads at most 1 MiB)
@@ -24,14 +24,34 @@ export function reportTitle(text, name) {
   return String(name ?? "").replace(/\.md$/i, "").replace(/^\d{8}-\d{6}-?/, "") || String(name ?? "");
 }
 
-/** 2026-12-15 (user) a report's gist in the MAIN drawer: each row of its "## 지령별 결과" table as "#n 결과 · 상태", n rows at most (more: how many left out);
- *  without such a table, its first paragraph as one line. -> { lines, more } */
-export function reportGist(text, n = 3) {
-  const ls = String(text ?? "").split(/\r?\n/), plain = (s) => s.replace(/\\\|/g, "|").replace(/`|\*\*/g, "").trim(), cells = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(plain);
+const linesOf = (text) => String(text ?? "").split(/\r?\n/), plain = (s) => s.replace(/\\\|/g, "|").replace(/`|\*\*/g, "").trim();
+/** The rows of its "## 지령별 결과" table: [{ order, result, state }]. */
+function resultRows(text) {
+  const ls = linesOf(text), cells = (l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(plain);
   const h = ls.findIndex((l) => /^##\s+지령별 결과/.test(l.trim())), from = h < 0 ? -1 : ls.findIndex((l, i) => i > h && l.trim()), table = [];
   if (from >= 0) for (const l of ls.slice(from)) { if (!/^\s*\|/.test(l)) break; table.push(l); }
   const head = table.length ? cells(table[0]) : [], ri = head.indexOf("결과") >= 0 ? head.indexOf("결과") : head.length - 2, si = head.indexOf("상태") >= 0 ? head.indexOf("상태") : head.length - 1;
-  const rows = table.slice(1).filter((l) => !/^[\s|:-]+$/.test(l)).map(cells).map((c) => [/#\d+/.exec(c[0])?.[0], c[ri]].filter(Boolean).join(" ") + (c[si] ? ` · ${c[si]}` : ""));
+  return table.slice(1).filter((l) => !/^[\s|:-]+$/.test(l)).map(cells).map((c) => ({ order: c[0], result: c[ri], state: c[si] }));
+}
+/** The orders a row is about: the numbers its first cell begins with ("#12 …", "[기함 지령 #12]", "#12·#13", "#12~#15"; "#19 #18 보충" is #19's). */
+function rowOrders(cell) {
+  const m = /^[\s[(]*(?:기함\s*)?(?:지령\s*)?(#\d+(?:\s*(?:[·,/&~-]|와|및)\s*#\d+)*)/.exec(cell ?? ""), out = [];
+  for (const [, to, d] of (m?.[1] ?? "").matchAll(/([~-])?\s*#(\d+)/g)) { const n = Number(d), from = out.at(-1); if (to && n > from && n - from < 50) for (let i = from + 1; i < n; i++) out.push(i); out.push(n); }
+  return out;
+}
+const NOT_YET = /미완료|진행 ?중|대기|보류|(일부|부분) ?완료|(?<!\d)\d{1,2} ?% ?완료|완료 ?(예정|전(?!체)|못|안 ?[되됨됐]|되지|하지)/; // (said wrongly not done: its label still ends it, else it shows as 멈춤)
+/** 2026-12-17 (#106) The orders a report ends: the ones every row of says 완료 ("시작 안 함", "대기", "진행 중", "일부 완료": not yet). [] : none, or a report from before the numbers. */
+export function reportOrders(text) {
+  const rows = resultRows(text).map((r) => ({ nos: rowOrders(r.order), done: /완료/.test(r.state ?? "") && !NOT_YET.test(r.state) })), open = new Set(rows.filter((r) => !r.done).flatMap((r) => r.nos));
+  return [...new Set(rows.flatMap((r) => r.nos))].filter((n) => !open.has(n));
+}
+/** The combined report an order's result is in (reports: every system's, newest first): the one that has its number; one without numbers when it was filed under it. */
+export const reportOf = (o, reports) => (reports ?? []).find((r) => o.n && r.nos?.includes(o.n)) ?? (reports ?? []).find((r) => !r.nos?.length && o.reps?.includes(r.path)) ?? null;
+
+/** 2026-12-15 (user) a report's gist in the MAIN drawer: each row of its "## 지령별 결과" table as "#n 결과 · 상태", n rows at most (more: how many left out);
+ *  without such a table, its first paragraph as one line. -> { lines, more } */
+export function reportGist(text, n = 3) {
+  const ls = linesOf(text), rows = resultRows(text).map((r) => [/#\d+/.exec(r.order)?.[0], r.result].filter(Boolean).join(" ") + (r.state ? ` · ${r.state}` : ""));
   if (rows.length) return { lines: rows.slice(0, n), more: Math.max(0, rows.length - n) };
   const i = ls.findIndex((l) => l.trim() && !/^\s*(#|\||---|```)/.test(l)), para = [];
   if (i >= 0) for (const l of ls.slice(i)) { if (!l.trim() || /^\s*(#|\|)/.test(l)) break; para.push(plain(l.replace(/^\s*[-*]\s+/, ""))); }
@@ -115,10 +135,10 @@ export const unifiedReports = (records, read) => reportList(records, read).filte
 /** Its title without the "[통합 보고]" its first line starts with. */
 export const unifiedTitle = (title) => String(title ?? "").replace(/^\s*\[통합 보고\]\s*/, "") || "통합 보고서";
 
-/** A flagship's progress: orders it got, and those done = sent before its last combined report arrived (one report covers every order before it). */
-// 2026-12-12 an order is done: by itself (its flagship and crew done or idle for END_QUIET_MS since after it: o.endAt, stamped by stampEnds), by a combined report after it (lastAt), or by hand (o.mark "done"). o.mark "keep": put away, out of the list.
-export const orderDone = (o, lastAt) => o?.mark !== "open" && (o?.mark === "done" || o?.endAt != null || (!undelivered(o) && !!lastAt && (o?.at ?? 0) <= lastAt)); // mark "open": back in progress by hand (over an automatic end)
-/** 2026-12-16 An order not known to have reached its flagship (mz-deliver.js o.sent): no quiet team and no later report ends it. One from before that has no o.sent. */
+/** 2026-12-17 (#106) An order is done when it is said of that one: its flagship's label or a combined report with its number (o.endAt: ackOrders, mosses.js mzReportScan), or by hand (o.mark "done"). A quiet team or another
+ *  order's report ends nothing (before, they did: #92 and #93 showed as done 104 minutes early). o.mark "open": back in progress by hand (over an end); "keep": put away, out of the list. */
+export const orderDone = (o) => o?.mark !== "open" && (o?.mark === "done" || o?.endAt != null);
+/** 2026-12-16 An order not known to have reached its flagship (mz-deliver.js o.sent). One from before that has no o.sent. */
 export const undelivered = (o) => !!o?.sent && o.sent.st !== "ok";
 export const RESENDS = 3;
 /** What its line says of that, or null. bad: it failed (not in progress). */
@@ -129,33 +149,40 @@ export function sentMark(o) {
   if (s.st === "retry" || s.n > 0) return { bad: true, text: `전달 실패 · 다시 보내는 중 (${Math.min(RESENDS, s.st === "retry" ? s.n + 1 : s.n)}/${RESENDS})`, why: s.why };
   return { bad: false, text: "보내는 중", why: null };
 }
-export function orderProgress(orders, unified) { const lastAt = Math.max(0, ...(unified ?? []).map((r) => r.at ?? 0)), list = (orders ?? []).filter((o) => o.mark !== "keep"); return { got: list.length, done: list.filter((o) => orderDone(o, lastAt)).length, lastAt: lastAt || null }; }
-export const END_QUIET_MS = 120000; // the team quiet this long before its orders count as done (a flagship idles while its crew works)
+export const QUIET_MS = 120000; // a team quiet this long with an order open has stopped (a flagship idles between its turns and while its crew works)
 /** team: the flagship and its mission's crew, each { state (a key of STATES), since (ms: the app's first look at that state) }. When all are done / idle,
- * the time the last of them got there, once that is END_QUIET_MS old; else null. */
-export function teamCalm(team, now, quiet = END_QUIET_MS) {
+ * the time the last of them got there, once that is QUIET_MS old; else null. */
+export function teamCalm(team, now, quiet = QUIET_MS) {
   if (!team?.length || team.some((t) => !(t.state === "done" || t.state === "idle") || !t.since)) return null;
   const at = Math.max(...team.map((t) => t.since));
   return now - at >= quiet ? at : null;
 }
-/** The orders sent before the team went quiet, not ended yet, end then (o.endAt; the older o.end, stamped by the flagship alone, is no longer read). The new list, or null when none changes. */
-export function stampEnds(orders, team, now, quiet = END_QUIET_MS) {
-  const at = teamCalm(team, now, quiet); if (at == null) return null;
-  let hit = false; const out = (orders ?? []).map((o) => (o.endAt == null && !undelivered(o) && (o.at ?? 0) < at ? ((hit = true), { ...o, endAt: at }) : o));
+/** 2026-12-17 (#106) How a flagship stands, it and whoever works for it taken together: "decision" (its dialog waits for the person) | "gone" (an order of it open, its terminal closed) | "working" | "stopped" (an order open and
+ *  all of them quiet for QUIET_MS: it asked in words, was stopped, or forgot its label - the person looks) | with no order open its own state. flag: null when it is not there; openAt: when its newest open order was given, 0: none. */
+export function standOf(flag, crew, openAt, now) {
+  if (!flag) return openAt ? "gone" : null;
+  if (flag.state === "blocked") return "decision";
+  if (!openAt) return flag.state;
+  return teamCalm([flag, ...crew], now) != null && now - openAt >= QUIET_MS ? "stopped" : "working";
+}
+export const STAND = { decision: "결정 필요", stopped: "멈춤 · 확인", gone: "기함 종료됨" }, asksPerson = (st) => st === "decision" || st === "stopped";
+/** 2026-12-15 The orders a flagship says are done (the label mz.done.<n> on its terminal: units' labels) end now, each alone, whatever it still works on; 2026-12-16 who does each (mz.plan.<n>) is kept with it (o.plan).
+ *  The new list, or null when none changes. */
+export function ackOrders(orders, units, now) {
+  let hit = false; const out = (orders ?? []).map((o) => { if (!o.n) return o;
+    const plan = units.map((a) => a.labels?.[PLAN_LABEL + o.n]?.trim()).find(Boolean) ?? o.plan, ends = o.endAt == null && units.some((a) => a.labels?.[DONE_LABEL + o.n] === "1");
+    return ends || plan !== o.plan ? ((hit = true), { ...o, plan, ...(ends ? { endAt: now } : {}) }) : o; });
   return hit ? out : null;
 }
-/** 2026-12-15 The orders a flagship says are done (the label mz.done.<n> on its terminal: units' labels) end now, each alone, whatever it still works on. The new list, or null when none changes. */
-export function ackOrders(orders, units, now) {
-  const said = (o) => o.n && o.endAt == null && units.some((a) => a.labels?.[DONE_LABEL + o.n] === "1");
-  return (orders ?? []).some(said) ? orders.map((o) => (said(o) ? { ...o, endAt: now } : o)) : null;
-}
+/** Who does it, as its line says: "기함 직접", the crew by name (names: address -> name; gone: its address), null: nothing said. */
+export const planText = (plan, names) => String(plan ?? "").split(/[,\s]+/).filter(Boolean).map((p) => (p === "self" ? "기함 직접" : names?.(p) ?? p)).join(", ") || null;
 /** The next order's number: one count over every work space (a flagship moved to another one never ends an order of that one's). */
 export const nextOrderNo = (all) => 1 + Math.max(0, ...Object.values(all ?? {}).flatMap((l) => (l ?? []).map((o) => o.n ?? 0)));
 /** An order marked by hand (at: its time, the order's id in its system): "done" | "open" (in progress again) | "keep" | null (the mark off). */
 export const markOrder = (orders, at, mark) => (orders ?? []).map((o) => (o.at === at ? { ...o, mark: mark ?? undefined } : o));
 /** The list as shown: open (newest first), done (newest first: hidden behind "끝난 n건 보기"), the put-away count. */
-export function orderView(orders, lastAt) { const list = [...(orders ?? [])].reverse(), shown = list.filter((o) => o.mark !== "keep");
-  return { open: shown.filter((o) => !orderDone(o, lastAt)), done: shown.filter((o) => orderDone(o, lastAt)), kept: list.length - shown.length }; }
+export function orderView(orders) { const list = [...(orders ?? [])].reverse(), shown = list.filter((o) => o.mark !== "keep");
+  return { open: shown.filter((o) => !orderDone(o)), done: shown.filter((o) => orderDone(o)), kept: list.length - shown.length }; }
 
 /** A long order folded to its first lines: { short, more } (more: something was cut). */
 export function foldText(text, lines = 3, chars = 150) {

@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./mosses-load.mjs";
-import { sentMark, orderDone, stampEnds } from "../mods/hansol/mz-report.js";
+import { sentMark, orderDone } from "../mods/hansol/mz-report.js";
 
 // 2026-12-16 (user): "전달실패 표시 가능 다시보내기는 자동". Two of an order are worse than none: sent again only when it is seen not to have arrived.
 const KEY = "app:Alpha", ID = "app:Alpha1", GONE = { code: 1, stderr: "stopped" }, BLOCKED = { code: 2, stderr: '{"error":{"kind":"blocked","message":"Alpha1 is blocked"}}' };
-/** The flagship Alpha1 on duty. see: what order_check.py answers (its usual one: not there), send: what hc send answers. */
+/** The flagship Alpha1 on duty (it and Alpha2 have been flagships before: told their crew). see: what order_check.py answers (its usual one: not there), send: what hc send answers. */
 async function fleet({ send = () => null, see = {} } = {}) {
-  const w = await world(); for (const a of w.list) a.session_id = "S1"; w.setFlag(w.system("Alpha"), ID); const part = w.part, st = { see, send, looks: [] };
+  const w = await world(); for (const a of w.list) a.session_id = "S1"; w.setFlag(w.system("Alpha"), ID); w.SHARED.set("hansol.mzTold", { [ID]: [], "app:Alpha2": [] }); const part = w.part, st = { see, send, looks: [] };
   part.feed = { config: { python: "py", collector: "/x/py/hansol-collector.py" } }; part.items = () => w.list.map((a) => ({ ...a }));
   w.HC.on = (a) => (a[0] === "send" ? st.send(a) : null);
   w.HC.look = async (a) => { st.looks.push(a); if (st.see instanceof Error) throw st.see; return { code: 0, stdout: JSON.stringify({ found: false, cleared: false, sending: false, box: false, gone: false, state: "idle", known: true, sid: "S1", ...st.see }) }; };
@@ -81,10 +81,6 @@ test("a launch: its first order is fine once the flagship is there, the ones giv
     w.list.push({ ...w.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }); await w.later(10); assert.deepEqual([w.rec(1).sent.st, w.rec(2).sent.st], ["ok", "retry"]);
     w.st.send = () => null; await w.later(120); assert.deepEqual(w.SENDS.map((s) => s[1]), ["[기함 지령 #2] 둘째", "[기함 지령 #2] 둘째"]); assert.equal(w.rec(2).sent.st, "ok"); });
   await on({}, async (w) => { w.setFlag(w.system("Alpha"), null); w.order("첫째"); await w.later(300); assert.equal(sentMark(w.rec()).text, "전달 실패"); assert.equal(w.RUNS.filter(([c]) => c === "tab.new").length, 1); assert.equal(w.fails().length, 1); });
-});
-
-test("an order not there is not ended by a quiet team or a later report, and is not counted as in progress", () => {
-  const o = { at: 1000, n: 1, sent: { st: "failed", n: 3 } }, team = [{ state: "idle", since: 2000 }]; assert.equal(stampEnds([o], team, 999999), null); assert.equal(orderDone(o, 5000), false); assert.equal(orderDone({ ...o, mark: "done" }, null), true); assert.equal(orderDone({ ...o, sent: { st: "ok" } }, 5000), true);
 });
 
 test("the line in the MAIN window says it, and the counts leave it out", () => on({ send: () => GONE }, async (w) => {
@@ -248,4 +244,32 @@ test("#54: sent again, or only after an approval, it is the same text with the r
 
 test("#54: the role file not read: the order goes all the same, the log says so", () => on({}, async (w) => {
   w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2", was: true }; await w.later(10); w.order("둘"); await w.later(10); assert.match(texts(w)[1], /^\[기함 지령 #2\] 둘 ⏎ 행성계: Alpha/); assert.ok(!texts(w)[1].includes("기함 역할")); assert.ok(w.log().some((t) => t.startsWith("역할 파일을 읽지 못함")));
+}));
+
+// 2026-12-16 (user: "오케스트레이션 지시가 자동으로 전달되지않음"): a satellite made the flagship by hand was never given the role.
+const picked = async (f, o = {}) => on(o, async (w) => { withRole(w); w.SHARED.set("hansol.mzTold", {}); w.setFlag(w.system("Alpha"), null); w.setFlag(w.system("Alpha"), ID); await f(w); }), roles = (w) => w.SENDS.filter((s) => s[1].includes("# 기함 역할")).length;
+
+test("a satellite made the flagship by hand: its first order has the crew and the role, the next ones neither", () => picked(async (w) => {
+  w.order("하나"); await w.later(10); assert.match(texts(w)[0], ANEW(1, "하나")); assert.equal(w.rec().sent.role, true); w.order("둘"); await w.later(120); assert.equal(texts(w)[1], "[기함 지령 #2] 둘"); assert.deepEqual([w.SENDS.length, w.st.looks.length], [2, 0]);
+}));
+
+test("made the flagship by hand: the role once also for two orders at once, and when it has crew of its own already", async () => {
+  await picked(async (w) => { w.order("하나"); w.order("둘"); await w.later(30); assert.deepEqual(heads(w), [[1], [2]]); assert.match(texts(w)[0], ANEW(1, "하나")); assert.equal(roles(w), 1); });
+  await picked(async (w) => { w.list[1].parent_id = ID; await w.run(5); w.order("하나"); await w.later(10); assert.match(texts(w)[0], ANEW(1, "하나")); assert.equal(roles(w), 1); });
+});
+
+test("made the flagship by hand: not delivered, the next order has the role; not known whether, it has not", async () => {
+  await picked(async (w) => { w.order("하나"); await w.later(40 * 60); assert.equal(w.rec(1).sent.st, "failed"); w.st.send = () => null; const n = w.SENDS.length; w.order("둘"); await w.later(10); assert.equal(w.SENDS.length, n + 1); assert.match(texts(w).at(-1), ANEW(2, "둘")); }, { send: () => GONE });
+  await picked(async (w) => { w.order("하나"); await w.later(40 * 60); assert.equal(w.rec(1).sent.unsure, true); w.st.send = () => null; w.order("둘"); await w.later(10); assert.equal(texts(w).at(-1), "[기함 지령 #2] 둘"); }, { send: () => GONE, see: { known: false } });
+});
+
+test("a flagship already on duty that was told its crew (from before this): the order alone; put down and made the flagship again, too", () => on({}, async (w) => {
+  withRole(w); w.order("하나"); await w.later(10); w.setFlag(w.system("Alpha"), null); w.setFlag(w.system("Alpha"), ID); w.order("둘"); await w.later(10); assert.equal(roles(w), 0); assert.equal(texts(w)[1], "[기함 지령 #2] 둘");
+}));
+
+test("the MAIN window says who does an order: the flagship itself, its crew by name, or not settled yet", () => on({}, async (w) => {
+  const drawn = async () => { w.LOG.on = []; await w.run(0.5); const t = w.LOG.on.flatMap((e) => e.text); w.LOG.on = null; return t.filter((x) => String(x).startsWith("담당")); };
+  w.SHARED.set("hansol.mzCarrier", { sys: KEY }); w.SHARED.set("hansol.mzScreen", "carrier"); w.order("일"); await w.later(5); assert.deepEqual([...new Set(await drawn())], ["담당 · 아직 안 정함"]);
+  for (const [v, t] of [["self", "담당 · 기함 직접"], ["Alpha2,Alpha3", "담당 · Alpha 2, Alpha 3"], ["self,tGone", "담당 · 기함 직접, tGone"]]) { w.list[0].labels = { "mz.plan.1": v }; await w.run(2); assert.deepEqual([...new Set(await drawn())], [t]); assert.equal(w.rec().plan, v); }
+  w.list[0].labels = {}; await w.run(2); assert.equal(w.rec().plan, "self,tGone", "kept when the label is gone");
 }));

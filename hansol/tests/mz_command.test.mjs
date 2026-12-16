@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { orderPlan, briefing, reachable, crewOf, ADD_CAP, orderFile, ordersDirCommand, LONG_ORDER, oneLine, bareOrder, followUp, sendFailed, DONE_LABEL } from "../mods/hansol/mz-command.js";
+import { orderPlan, briefing, reachable, crewOf, ADD_CAP, orderFile, ordersDirCommand, LONG_ORDER, oneLine, bareOrder, followUp, sendFailed, DONE_LABEL, PLAN_LABEL } from "../mods/hansol/mz-command.js";
 import { REPORT_DIR, reportPath, isReportPath, isUnified, reportTitle, unifiedTitle, reportGist } from "../mods/hansol/mz-report.js";
 
 const A = (id, status = "idle", extra = {}) => ({ id, address: `t${id}`, source: "app", status, name: `n${id}`, ...extra });
@@ -28,15 +28,20 @@ test("the first order: the order, its work space, how to add crew, the crew; not
   assert.deepEqual(b.split("\n"), ["[기함 지령] build it", "행성계: MES", "증원: 작업공간 정보가 없어 승무원을 추가하지 마십시오.", "승무원 (주소 · 이름 · 상태 · 하는 일):", "- t2 · n2 · working", "- t3 · n3 · blocked"]); // no space given: it must not add crew
   const h = briefing({ id: null }, [], "x", "MES", { space: "sp1", folder: "D:/w s" });
   assert.match(h, new RegExp(`최대 ${ADD_CAP}명`));
-  assert.match(h, /hc run --bg --name <영문 소문자 이름> --cwd "D:\/w s" --label herdr\.space=sp1 claude '--allowedTools=Bash\(hc:\*\)' "<첫 지시>"/); // (its first task with the launch: a send to a starting one can be lost)
+  assert.match(h, /hc run --bg --name <영문 소문자 이름> --cwd "D:\/w s" --label herdr\.space=sp1 claude '--allowedTools=Bash\(hc:\*\)' "<승무원에게 시킬 일>"/); // (its first task with the launch: a send to a starting one can be lost)
 });
 
 test("the role file (#46): short; orchestrate, and what it must know to talk to its crew and the carrier", () => {
   const t = readFileSync(new URL("../mods/hansol/flagship-role.md", import.meta.url), "utf8"); assert.ok(t.length <= 1200, String(t.length));
-  for (const s of ["너는 이 행성계(작업공간)의 기함이다", "승무원(위성)에게 맡겨 오케스트레이션한다", "스스로 판단한다", "$HC_TERMINAL_ID", "hc send <주소>", "hc wait <주소>", "hc read <주소>", "증원 명령(hc run)의 마지막 인자", "blocked", `hc label $HC_TERMINAL_ID ${DONE_LABEL}<번호>=1`, "hc file write <경로>", "회수(hc kill 후 hc rm)는 네가 직접 추가한 승무원만 한다"]) assert.ok(t.includes(s), s);
+  for (const s of ["너는 이 행성계(작업공간)의 기함이다", "오케스트레이션을 활용", "네가 정한다", "$HC_TERMINAL_ID", "hc send <주소>", "hc wait <주소>", "hc read <주소>", "blocked", "AskUserQuestion", `hc label $HC_TERMINAL_ID ${PLAN_LABEL}<번호>=`, `hc label $HC_TERMINAL_ID ${DONE_LABEL}<번호>=1`, "회수(hc kill 후 hc rm)는 네가 추가한 승무원만 한다"]) assert.ok(t.includes(s), s);
   // a report made as it says is one the carrier takes
   const file = /통합-YYYYMMDD-HHMMSS-<짧은제목>\.md/.exec(t)[0].replace("YYYYMMDD-HHMMSS", "20261216-014500").replace("<짧은제목>", "짧은제목"), path = reportPath("D:/w", file); assert.ok(t.includes(REPORT_DIR + "/통합-")); assert.ok(isReportPath(path) && isUnified(path));
   const md = `${/# \[통합 보고\] <제목>/.exec(t)[0]}\n\n${/## 지령별 결과/.exec(t)[0]}\n| ${/표\((.*?)\)/.exec(t)[1]} |\n|---|---|---|---|\n| #7 | t2 | 고침 | 완료 |\n`; assert.equal(unifiedTitle(reportTitle(md, file)), "<제목>"); assert.deepEqual(reportGist(md).lines, ["#7 고침 · 완료"]);
+});
+
+test("2026-12-17 (#106) the crew's role: its own file, given by the command the flagship adds crew with", () => {
+  const t = readFileSync(new URL("../mods/hansol/crew-role.md", import.meta.url), "utf8"); assert.ok(t.length <= 600, String(t.length)); for (const s of ["승무원이다", "네가 정한다", "서브에이전트", "hc get $HC_TERMINAL_ID --json 의 parent", "hc send <기함 주소>"]) assert.ok(t.includes(s), s);
+  const b = briefing({ id: null }, [], "x", "MES", { space: "sp1", folder: "D:/w", crewRole: "C:/Users/a b/crew-role.md" }); assert.ok(b.includes(`claude '--allowedTools=Bash(hc:*)' --append-system-prompt-file "C:/Users/a b/crew-role.md" "<승무원에게 시킬 일>"`), b);
 });
 
 test("crew a flagship added (its children) join up to the cap; the rest are over it", () => {
@@ -65,8 +70,8 @@ test("a flagship waiting for approval is held; a gone flagship falls back to the
   assert.deepEqual(orderPlan(fleet, new Set(["2"]), "gone", "x", "S").sends.map((s) => s.text), ["x"]);
 });
 
-test("a flagship alone is told to add crew, not to do the work itself", () => {
-  assert.match(briefing(A("1"), [A("1")], "x", "S", { space: "sp1" }), /- 없음: 증원해서 맡기십시오$/); assert.match(briefing(A("1"), [A("1")], "x", "S"), /- 없음$/); // (no space known: it cannot add any)
+test("a flagship alone is told to add crew for work it gives away", () => {
+  assert.match(briefing(A("1"), [A("1")], "x", "S", { space: "sp1" }), /- 없음: 맡길 일이 있으면 증원하십시오$/); assert.match(briefing(A("1"), [A("1")], "x", "S"), /- 없음$/); // (no space known: it cannot add any)
 });
 
 test("an hc send that did not arrive: its exit code, or an answer saying it did not start", () => {

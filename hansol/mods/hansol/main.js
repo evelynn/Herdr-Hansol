@@ -68,6 +68,7 @@ class AgentHud extends View {
       cx.timer.every(200, (cx) => { if (this._drawAt) cx.notify(); }); } // (its draw was stopped, ui-log.js watchDraw: once more; it waited for the next change)
     if (role !== "band") cx.timer.every(30000, (cx) => cx.notify());
     if (role === "office") this.mzStartTimer(cx); // 2026-11-26 the MOSSES layout's clock (mosses.js): from init, so it runs whether or not a draw happens
+    if (role === "office") cx.timer.every(2000, (cx) => this.mzKeep(cx)); // 2026-12-17 (#106) flagships, orders, reports and approvals, whatever is drawn (mosses.js)
     if (role === "office") cx.timer.every(5000, (cx) => this.mzDeliver(cx)); // 2026-12-16 the orders not known to have arrived: looked at, sent again (mz-deliver.js)
     // "hansol.chat-next" (keys.json or herdr-app do): the conversation of whoever needs you first.
     // "hansol.demo": switch the made-up agents on / off (shared "hansol.demo").

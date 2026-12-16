@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { world } from "./mosses-load.mjs";
+
+// 2026-12-17 (기함 지령 #106): done, in progress and "needs you" in the MAIN window are what is really so. The cases of that day, their numbers kept: #92 #93, #102 #103, #104, the flagship t8m.
+const D = "C:/w/.mosses/reports/", P = (n) => `${D}통합-${n}.md`, T = (...nos) => "# [통합 보고] 제목\n\n## 지령별 결과\n\n| 지령 | 담당 위성 | 결과 | 상태 |\n|---|---|---|---|\n" + nos.map((n) => (Array.isArray(n) ? `| #${n[0]} | t1 | 됨 | ${n[1]} |` : `| #${n} | t1 | 됨 | 완료 |`)).join("\n"), KEY = "app:Alpha", F = "app:Alpha1";
+/** Alpha1 the flagship, its orders nos given now and arrived. files: the names in its reports folder. */
+async function fleet(nos, more = {}) {
+  const w = await world(), part = w.part, files = []; let looks = 0, broken = false; w.SHARED.set("hansol.mzFlag", { [KEY]: F }); w.SHARED.set("hansol.mzScreen", "carrier"); w.SHARED.set("hansol.mzCarrier", { sys: KEY });
+  part.mzListReports = async () => (looks++, broken ? null : [...files]);
+  const give = (ns, f = {}) => w.SHARED.set("hansol.mzOrders", { [KEY]: [...(w.SHARED.get("hansol.mzOrders")?.[KEY] ?? []), ...ns.map((n, i) => ({ at: Date.now() - 9 + i, n, text: "일 " + n, flag: "f", to: F, dir: "C:/w", base: [...files], reps: [], sent: { st: "ok", id: F }, ...f }))] });
+  give(nos, more); const orders = () => w.SHARED.get("hansol.mzOrders")[KEY], open = () => orders().filter((o) => !o.endAt).map((o) => o.n);
+  const write = (n, ...ns) => { files.push(`통합-${n}.md`); w.FILES.set(P(n), T(...ns)); };
+  const draw = async () => { w.LOG.on = []; await w.run(0.5); const els = w.LOG.on; w.LOG.on = null; return { els, text: els.flatMap((e) => e.text), get: (id) => els.find((e) => e.id === id) }; };
+  const turn = (status, a = w.list[0]) => Object.assign(a, { status, since: Date.now() });
+  return Object.assign(w, { files, give, orders, open, write, draw, turn, looks: () => looks, broken: (v) => { broken = v; }, ship: () => w.SCENE.flagSpots[0]?.st });
+}
+const on = (nos, f, more) => async () => { const w = await fleet(nos, more); try { await f(w); assert.deepEqual(w.BAD, []); } finally { w.end(); } };
+
+test("#92 #93: a report of #88 and #94 ends those two alone; their own report ends them, and each leads to its own", on([88, 92, 93, 94], async (w) => {
+  w.turn("working"); await w.run(4); w.write("233401", 88, 94); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), [92, 93]); w.turn("working"); await w.run(600); assert.deepEqual(w.open(), [92, 93]);
+  w.part.mz.past = KEY; let s = await w.draw(); assert.ok(s.text.includes("진행 중 2") && s.text.includes("진행 2"), "the counts");
+  w.write("011842", 92, 93); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), []);
+  s = await w.draw(); const ev = { stop_propagation() {}, notify() {}, timer: { after: (_m, f) => f(ev) } }; for (const [i, n] of [[0, "233401"], [1, "011842"], [2, "011842"], [3, "233401"]]) { s.get("mz-cv-orep-" + i).click({}, ev); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P(n), "row " + i); }
+}));
+
+test("#102 #103: given while the report of the orders before them is written: still in progress", on([91, 95, 97, 99, 100], async (w) => {
+  w.turn("working"); await w.run(4); w.give([102, 103]); w.write("004500", 91, 95, 97, 99, 100); w.turn("done"); await w.run(2); w.turn("working"); await w.run(540); assert.deepEqual(w.open(), [102, 103]);
+}));
+
+test("#104: stopped by the person after 9 s, nothing said of it: never done by itself, 멈춤 after 2 minutes, on its line, the badge, the ship and the middle picture; by hand it is done, 보고서 없음", on([104], async (w) => {
+  w.turn("working"); await w.run(9); w.turn("idle"); await w.run(60); let s = await w.draw(); assert.ok(!s.text.some((t) => /멈춤/.test(t))); assert.equal(w.ship(), "working"); assert.ok(s.text.includes("기함 작업 중"));
+  await w.run(70); s = await w.draw(); assert.deepEqual(w.open(), [104]); assert.ok(s.text.includes("멈춤 · 완료 기록 없음") && s.text.includes("! 멈춤 · 확인") && s.get("mz-cv-ask-0")); assert.equal(w.ship(), "blocked"); assert.equal(w.MAIN.look, "decision");
+  w.turn("working"); s = await w.draw(); assert.equal(w.ship(), "working"); assert.notEqual(w.MAIN.look, "decision"); w.turn("idle"); await w.run(130);
+  const ev = { stop_propagation() {}, notify() {} }; (await w.draw()).get("mz-cv-done-0").click({}, ev); w.part.mz.past = KEY; await w.run(2); s = await w.draw(); assert.ok(s.text.includes("보고서 없음") && s.text.includes("기함 대기 중")); assert.equal(w.ship(), "idle");
+}));
+
+test("t8m: its turn is over, the two it gave #106 to work: at work, not done; both done too: 멈춤; a question in its dialog comes first", on([106], async (w) => {
+  w.turn("done"); w.turn("working", w.list[1]); w.turn("working", w.list[2]); await w.run(300); let s = await w.draw(); assert.ok(s.text.includes("기함 작업 중") && !s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "working"); assert.deepEqual(w.open(), [106]);
+  w.turn("idle", w.list[1]); w.turn("done", w.list[2]); await w.run(130); s = await w.draw(); assert.ok(s.text.includes("! 멈춤 · 확인")); w.turn("blocked"); s = await w.draw(); assert.ok(s.text.includes("! 결정 필요")); w.list[0].labels = { "mz.done.106": "1" }; w.turn("done"); await w.run(4); s = await w.draw(); assert.ok(s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "done");
+}, { plan: "self,Alpha2,Alpha3" }));
+
+test("orders ended before this stay ended; an old report's numbers are read once and end what was left", on([], async (w) => {
+  w.give([20, 36], { endAt: 5 }); w.give([40]); w.files.push("통합-1.md", "통합-0.md"); w.FILES.set(P(1), T(36, 40)); w.FILES.set(P(0), "옛 보고"); const rec = { sys: KEY, space: "Alpha", at: 5, title: "옛" }; w.SHARED.set("hansol.mzReports", { [P(1)]: rec, [P(0)]: rec, "C:/w/.mosses/reports/중간.md": rec });
+  await w.run(30); assert.deepEqual(w.orders().map((o) => o.endAt === 5), [true, true, false]); assert.deepEqual(w.open(), []); const R = w.SHARED.get("hansol.mzReports"); assert.deepEqual([R[P(1)].nos, R[P(0)].nos], [[36, 40], []]); assert.equal(w.READS.filter((p) => p === P(1)).length <= 3, true); assert.equal(w.TOASTS.length, 0, "no notice for old ones");
+}));
+
+test("with nothing drawn (BOARD, a small window): labels, reports and approvals go on; a look that failed and a report written late are made good", on([1, 2], async (w) => {
+  const keep = async (sec) => { for (let i = 0; i < sec / 2; i++) { w.tick(2000); w.part.mzKeep(w.cx); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); } };
+  w.turn("working"); await keep(4); w.part.mossesFloor = () => assert.fail("drawn"); w.list[0].labels = { "mz.done.1": "1", "mz.plan.2": "Alpha2" }; await keep(2); assert.deepEqual(w.open(), [2]); assert.equal(w.orders()[1].plan, "Alpha2");
+  w.write("1", 1); await keep(32); assert.ok(w.SHARED.get("hansol.mzReports")[P(1)], "written after its label, the flagship still at work"); const n = w.looks(); await keep(240); assert.ok(w.looks() - n <= 1, "no more looks once it is there");
+  w.broken(true); w.write("2", 2); w.turn("done"); await keep(4); assert.deepEqual(w.open(), [2]); w.broken(false); await keep(32); assert.deepEqual(w.open(), []);
+  w.turn("blocked", w.list[3]); await keep(2); assert.equal(w.TOASTS.filter((t) => t.title === "승인 요청").length, 1);
+}));
+
+test("its flagship closed: said on the order's line after 10 s; the work space stays in the MAIN window though no agent is left; its reports are still found", on([7], async (w) => {
+  await w.run(4); w.list.splice(0, 1); await w.run(6); let s = await w.draw(); assert.ok(!s.text.includes("기함 종료됨")); await w.run(8); s = await w.draw(); assert.equal(s.text.filter((t) => t === "기함 종료됨").length, 2, "the badge and the line");
+  w.list.splice(0, 2); await w.run(12); s = await w.draw(); assert.ok(s.text.includes("Alpha") && s.text.filter((t) => t === "기함 종료됨").length === 2 && s.get("mz-cv-done-0")); w.write("9", 7); await w.run(302); assert.deepEqual(w.open(), []);
+}));
+
+test("a direct order not sent (an approval waits, or the send failed): its text and those satellites stay, to press again", on([], async (w) => {
+  const box = { v: "직접 일", value() { return this.v; }, set_value(t) { this.v = t; } }, go = async (...ids) => { w.part.mzOrder(w.system("Alpha"), new Set(ids), null, w.cx, box); await w.run(1); }, picks = () => [...(w.part.mzPicks?.get(KEY) ?? [])], A = (n) => "app:Alpha" + n;
+  w.list[1].status = "blocked"; await go(A(2), A(3)); assert.deepEqual([w.SENDS.map((s) => s[0]), box.v, picks()], [["Alpha3"], "직접 일", [A(2)]]); assert.ok(w.log().some((t) => t.startsWith("지령 보내지 않음 · 승인 대기")));
+  w.list[1].status = "idle"; await go(A(2)); assert.deepEqual([w.SENDS.length, box.v], [2, ""]);
+  w.HC.on = (a) => (a[0] === "send" ? { code: 0, stdout: '{"started":false}' } : null); box.v = "또"; await go(A(3)); assert.deepEqual([box.v, picks()], ["또", [A(3)]]); assert.ok(w.log().some((t) => t.startsWith("지령 실패")));
+}));
+
+// the counterexamples of the independent review (2026-12-17)
+test("a report read before it is whole, or finished later in the same file, still ends its orders", on([1, 2, 3], async (w) => {
+  w.turn("working"); await w.run(4); w.files.push("통합-1.md", "통합-2.md"); w.FILES.set(P(2), "# [통합 보고] 제목\n\n## 지령별 결과\n"); w.write("3", [3, "진행 중"]); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), [1, 2, 3]);
+  w.write("1", 1); w.files.pop(); w.FILES.set(P(2), T(2)); w.FILES.set(P(3), T(3)); await w.run(320); assert.deepEqual(w.open(), []); assert.equal(w.TOASTS.filter((t) => /보고서 도착/.test(t.title)).length, 2, "one notice for each look that found some");
+}));
+
+test("two work spaces on one folder: a report ends and is filed under the orders it names, whichever looks first", on([8], async (w) => {
+  const B = "app:Beta"; w.SHARED.set("hansol.mzFlag", { [KEY]: F, [B]: "app:Beta1" }); w.SHARED.set("hansol.mzOrders", { ...w.SHARED.get("hansol.mzOrders"), [B]: [{ at: Date.now(), n: 7, text: "일", flag: "b", to: "app:Beta1", dir: "C:/w", base: [], reps: [], sent: { st: "ok", id: "app:Beta1" } }] });
+  w.turn("working"); w.turn("working", w.list[3]); await w.run(4); w.write("7", 7); w.turn("done"); await w.run(4); assert.ok(w.SHARED.get("hansol.mzOrders")[B][0].endAt); assert.deepEqual(w.open(), [8]); assert.deepEqual([w.SHARED.get("hansol.mzReports")[P(7)].sys, w.SHARED.get("hansol.mzReports")[P(7)].flag], [B, "b"]);
+  w.SHARED.set("hansol.mzOrders", { ...w.SHARED.get("hansol.mzOrders"), [B]: [{ at: Date.now(), n: 23, text: "일", flag: "b", to: "app:Beta1", dir: "C:/other", base: [], reps: [], sent: { st: "ok", id: "app:Beta1" } }] }); const n = w.TOASTS.length;
+  w.write("8", 23); w.list[3].cwd = "C:\\w\\"; await w.part.mzReportScan({ key: KEY, title: "Alpha" }, "C:/w", "f", null); await w.part.mzReportScan({ key: "app:Z", title: "Z" }, "C:\\w", "z", null); assert.equal(w.SHARED.get("hansol.mzOrders")[B][0].endAt, undefined, "another folder's order, only mentioned"); assert.equal(w.TOASTS.length, n + 1, "one folder spelt two ways: told once");
+}));
+
+test("more reports in a folder than are kept: none comes back as new", on([900], async (w) => {
+  for (let i = 100; i < 205; i++) w.write(String(i), i); w.turn("working"); await w.run(4); const n = w.TOASTS.length; await w.run(900); assert.equal(w.TOASTS.length, n); assert.equal(Object.keys(w.SHARED.get("hansol.mzReports")).length, 100);
+}));
+
+test("set back to in progress by hand: the old report does not end it again, a new one does; a report older than an order never ends it", on([7], async (w) => {
+  w.turn("working"); await w.run(4); w.write("1", 7); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), []); const back = () => w.orders()[0].mark; w.SHARED.set("hansol.mzOrders", { [KEY]: w.orders().map((o) => ({ ...o, mark: "open" })) });
+  await w.run(320); assert.equal(back(), "open"); w.write("2", 7); await w.run(302); assert.equal(back(), undefined); assert.ok(w.orders()[0].endAt);
+  w.give([1]); w.FILES.set(P(5), T(1)); w.files.push("통합-5.md"); w.SHARED.set("hansol.mzOrders", { [KEY]: w.orders().map((o) => (o.n === 1 ? { ...o, base: [...w.files] } : o)) }); await w.run(302); assert.deepEqual(w.open(), [1]);
+}));
+
+test("every agent closed: the last flagship's end is said, a launch whose terminal is gone fails", on([7], async (w) => {
+  await w.run(4); w.list.splice(0); await w.run(14); assert.equal(w.part.mzStand([], KEY, F), "gone");
+}));
+
+test("a direct order during a mission: its flagship's crew still counts; one that fails late leaves what was typed and picked since", on([7], async (w) => {
+  const box = { v: "첫 일", value() { return this.v; }, set_value(t) { this.v = t; } }, st = () => w.part.mzStand(w.part.mzSystems(w.part.items()).systems, KEY, F); let end;
+  w.part.mzMissions().set(KEY, { key: KEY, title: "Alpha", at: Date.now(), text: "", ids: [], held: [], flag: F, pend: null, flow: [], crew: ["app:Alpha2"], backAt: null, st: null }); w.turn("done"); w.turn("working", w.list[1]); await w.run(150); assert.equal(st(), "working");
+  w.HC.on = (a) => (a[0] === "send" ? new Promise((r) => (end = () => r({ code: 1, stderr: "x" }))) : null); w.part.mzOrder(w.system("Alpha"), new Set(["app:Alpha3"]), null, w.cx, box); await w.run(4); assert.equal(st(), "working");
+  box.v = "둘째 일"; w.part.mzPicks = new Map([[KEY, new Set(["app:Alpha2"])]]); end(); await w.run(1); assert.deepEqual([box.v, [...w.part.mzPicks.get(KEY)]], ["둘째 일", ["app:Alpha2"]]); assert.ok(w.log().some((t) => t === "보내지 못한 글 · 첫 일"));
+  assert.equal(w.part.mzMissions().get(KEY).flag, F); w.list[1].status = "blocked"; w.HC.on = (a) => (a[0] === "send" ? { code: 1, stderr: "x" } : null); box.v = "셋째 일"; w.part.mzOrder(w.system("Alpha"), new Set(["app:Alpha2", "app:Alpha3"]), null, w.cx, box); await w.run(1); assert.deepEqual([box.v, [...w.part.mzPicks.get(KEY)]], ["셋째 일", ["app:Alpha2", "app:Alpha3"]], "one held, one failed: both stay");
+}));

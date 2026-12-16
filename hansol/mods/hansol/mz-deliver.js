@@ -55,12 +55,18 @@ function unsettled(key, a) {
 }
 /** The role is on its way to the flagship id: with an order not there yet, or after one. */
 const carried = (key, id) => listOf(key).some((o) => o.sent?.id === id && (o.sent.role === "sending" || (o.sent.role === true && !["ok", "failed"].includes(o.sent.st))));
-/** Does the next order to a carry the crew and the role? Only when its last order is known to have gone to the session before this one (or is old); else that one may be in this session without them: remind's. */
-export const roleDue = (key, a) => { const u = unsettled(key, a); return !!u && !carried(key, a.id) && (u.o.sent.past === a.session_id || Date.now() - u.o.at > GIVE_UP_MS); };
-/** The flagship launched at `since` never showed: its orders are lost. */
-export function launchLost(v, key, since) {
-  const nos = listOf(key).filter((o) => ["queued", "launch"].includes(o.sent?.st) && o.at >= since && !ended(o)).map((o) => o.n);
-  if (nos.length) fail(v, key, nos, "기함 출격 실패", false);
+/** Does the next order to a carry the crew and the role? When it never had them: made the flagship by hand (2026-12-16: not told its crew, mosses.js TOLD), or the order with them was lost. Else only when
+ *  its last order is known to have gone to the session before this one (or is old); else that one may be in this session without them: remind's. */
+export const roleDue = (key, a) => {
+  if (carried(key, a.id)) return false;
+  const had = listOf(key).filter((o) => o.sent?.id === a.id && o.sent.role === true), u = unsettled(key, a);
+  if (had.length ? had.every((o) => o.sent.st === "failed" && !o.sent.unsure) : !shared("hansol.mzTold")?.[a.id]) return true;
+  return !!u && (u.o.sent.past === a.session_id || Date.now() - u.o.at > GIVE_UP_MS);
+};
+/** The flagship launched at `since` never showed: its orders are lost. there: its terminal is, so it may have its first order (that one unsure). */
+export function launchLost(v, key, since, there) {
+  const lost = listOf(key).filter((o) => ["queued", "launch"].includes(o.sent?.st) && o.at >= since && !ended(o)), unsure = (o) => !!there && o.sent.st === "launch";
+  for (const u of [false, true]) { const nos = lost.filter((o) => unsure(o) === u).map((o) => o.n); if (nos.length) fail(v, key, nos, "기함 출격 실패", u); }
 }
 
 /** What to do with a pending order o after a look r (order_check.py's answer; null: none), its flagship still on duty or not. -> { send } | { fail, unsure } | { set } */

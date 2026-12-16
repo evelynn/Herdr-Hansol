@@ -21,8 +21,8 @@ import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 import { SHIP_LINES } from "./mosses-ships.js";
 import { carrierArt, carrierWarm } from "./mz-carrier-art.js";
 import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
-import { orderPlan, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, LONG_ORDER } from "./mz-command.js";
-import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, orderProgress, stampEnds, ackOrders, nextOrderNo, markOrder, orderView, sentMark, enterOut, lastSentSys, clampBox } from "./mz-report.js";
+import { orderPlan, sendFailed, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, LONG_ORDER } from "./mz-command.js";
+import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, reportOrders, reportOf, orderDone, undelivered, standOf, STAND, asksPerson, ackOrders, nextOrderNo, markOrder, orderView, planText, sentMark, enterOut, lastSentSys, clampBox } from "./mz-report.js";
 import { deliverTick, joined, launchLost, roleDue } from "./mz-deliver.js";
 import { endAgent } from "./actions.js";
 import { watchDraw } from "./ui-log.js";
@@ -62,12 +62,14 @@ const setFlag = (sys, id) => { const so = id == null ? ORDER.floor?.mzPends().fi
 // The reports the person can read: the combined ones (2026-12-15: the tab, the badge and the list count the same). The one to show first: the newest unread, else the newest.
 const reportsNow = () => unifiedReports(shared("hansol.mzReports"), shared("hansol.mzReportRead")), unreadNow = () => reportsNow().filter((r) => r.unread).length;
 const reportPick = (sys) => { const l = reportsNow().filter((r) => sys == null || r.sys === sys); return (l.find((r) => r.unread) ?? l[0])?.path ?? null; };
+const sameDir = (p) => String(p).replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+const AWAY_MS = 10000, LATE_MS = 90000, NEVER_MS = 10 * 60000; // a flagship out of the list this long is closed; a launched one not seen: late, given up
 const SORTIE_MS = 1600; // 2026-12-12 a mission's end: the flagship's lines stay this long after its report
 // 2026-12-12 flagship id -> the crew addresses it was last given (briefing at launch, then each order): later orders send only the change.
 // Kept in shared "hansol.mzTold" so a reload of the mod does not forget it (a plain Map made every order after an install say "승무원 추가" again)
 const TOLD = { get: (id) => shared("hansol.mzTold")?.[id], set: (id, crew) => setShared("hansol.mzTold", { ...(shared("hansol.mzTold") ?? {}), [id]: crew }) };
-// A flagship's role: its system prompt at launch (flagArgv), and the end of the first order after a /clear (mzOrderAnew, #54) or, when that one went to the new session unknown, the text after it (mzRoleText, #58); no other order has it (#46).
-const roleFile = () => `${appHome()}/mods/hansol/flagship-role.md`;
+// A flagship's role: its system prompt at launch (flagArgv), and the end of the first order to a satellite made the flagship by hand, or after a /clear (mzOrderAnew, #54) or, when that one went to the new session unknown, the text after it (mzRoleText, #58); no other order has it (#46).
+const roleFile = () => `${appHome()}/mods/hansol/flagship-role.md`, crewRole = () => `${appHome()}/mods/hansol/crew-role.md`.replaceAll("\\", "/"); // (2026-12-17 #106: the crew's, in the command a flagship adds crew with)
 const BEAM_MS = 1400, ORDERED_MS = 10000, CARRIER = "carrier"; // 2026-12-11 the mothership: its console under a system, an order's / a report's / a message's beam, the flagship's gold (panel.js crown)
 const FLY_MS = 2000; // 2026-12-10 a new agent: its satellite flies in from far away for FLY_MS, is caught by its orbit, then its plate and its line in the lists appear
 const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
@@ -496,6 +498,8 @@ export class MossesPart {
   mzInit() {
     if (!this.mz) this.mz = { t0: Date.now(), bootAt: Date.now(), prev: null, busyUntil: Date.now() + BOOT_MS + 2000, slowAt: 0, log: [], lastSel: null, selAt: 0, booted: false, placed: new Set() };
   }
+  /** The missions, kept across a reload (2026-12-12): the floor's and mzKeep's; the board's own copy of this class has none (mzPends). */
+  mzMissions() { const m = this.mz; if (!m.sorties) { m.sorties = new Map(Object.entries(shared("hansol.mzSorties") ?? {})); for (const so of m.sorties.values()) if (!so.backAt) for (const id of so.ids) (m.ordered ??= new Map()).set(id, { at: so.at, work: true }); } return m.sorties; }
   // The clock, started from init (main.js; a timer made in a draw never redraws). While something moves it redraws every 40 ms; otherwise every second (the orbits).
   mzStartTimer(cx) {
     try { this.mzOrbit = cx.new(MzOrbit); } catch (e) { this.mzOrbit = null; }
@@ -752,7 +756,7 @@ export class MossesPart {
     for (const id of [...wait.keys()]) if (!here.has(id)) wait.delete(id);
     return hide;
   }
-  // What both views keep up to date on every draw: each terminal's tab, the work history and the status rows (shared), the news (log, toasts).
+  // What both views keep up to date on every draw: each terminal's tab, the work history and the status rows (shared).
   mzTrack(list, units, byId, now, cx) {
     const m = this.mz, amber = STATE.blocked.color;
     { const ids = Object.fromEntries(units.filter((a) => a.address).map((a) => [a.address, `T${a.tab || "-"}`])), key = JSON.stringify(ids); // each terminal's tab for the terminal windows' heads (never set in a draw)
@@ -766,11 +770,53 @@ export class MossesPart {
       const duty = new Set(Object.values(shared("hansol.mzFlag") ?? {})), pends = this.mzPends(), rows = units.map((a) => ({ chg: sa.get(a.id)?.at ?? 0, id: a.id, address: a.source === "app" ? a.address ?? null : null, name: nameOf(a), space: String(a.island_title ?? a.space ?? ""), tab: a.tab ?? null, st: stateOf(a).key, since: a.since ?? 0, task: taskOf(a), el: this.elapsedText?.(a) ?? "",
         helpers: Number(a.helpers) || 0, shells: Number(a.shells) || 0, parent: a.parent_id ?? null, kids: units.filter((x) => x.parent_id === a.id).length, flag: duty.has(a.id) || pends.some((so) => launchedAs(so, a)) })), key = JSON.stringify(rows); m.rows = rows;
       if (dirty || key !== m.boardKey) { m.boardKey = key; const copy = JSON.parse(JSON.stringify(hist)); cx.timer.after(0, () => { setShared("hansol.mzBoard", { at: Date.now(), rows }); if (dirty) setShared("hansol.mzHist", copy); }); } }
+  }
+  /** The news since the last look (log, toasts). */
+  mzNews(list, byId) {
+    const m = this.mz, amber = STATE.blocked.color;
     { const first = m.prev == null, { next, news } = newsSince(m.prev, list); m.prev = next;
       const crewing = new Set([...(m.sorties?.values() ?? [])].filter((so) => !so.backAt).flatMap((so) => so.crew)); // (2026-12-12 crew on a mission: their report is the flagship's, not the carrier log's)
       if (!first) for (const n of news) { const a = byId.get(n.id); if (a && !(n.kind !== "ask" && crewing.has(a.id))) this.mzLog(`${n.kind === "ask" ? "승인 요청 수신" : "작업 보고 수신"} · ${nameOf(a)}`, n.kind === "ask" ? amber : STATE.done.color);
         if (a && n.kind === "ask") { try { notify({ title: "승인 요청", body: `${String(blockedText(a) ?? "").slice(0, 80)} · ${String(a.island_title ?? a.space ?? "")}` }); } catch {} } } }
   }
+
+  /** 2026-12-17 (#106) What must go on whether or not the floor is drawn (BOARD, a small window, a draw the App stopped): the news, flagships joining, what they say of their orders, their reports.
+   *  On main.js's timer alone, never in a draw; the draws read what it leaves (shared, m.open, m.away). */
+  mzKeep(cx) {
+    if (!this.isMosses()) return; this.mzInit();
+    const m = this.mz, now = Date.now(), list = this.items(); if (list.length) m.any = true; else if (!m.any && now - (m.t0 ??= now) < 30000) return; // (nothing read yet; later: every agent is closed)
+    this.mzMissions();
+    const { byId, systems } = this.mzSystems(list), fl0 = shared("hansol.mzFlag") ?? {};
+    this.mzNews(list, byId); this.mzFlagJoin(systems, now, cx); this.mzCrewJoin(systems, now);
+    { const key = [...m.sorties].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.late ?? ""}:${so.more ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; setShared("hansol.mzSorties", Object.fromEntries(m.sorties)); } } // (saved when a mission changes)
+    const fl = shared("hansol.mzFlag") ?? fl0, all = shared("hansol.mzOrders") ?? {}, next = {}, open = {}, away = (m.away ??= new Map()), scans = (m.scans ??= new Map()), seen = (m.flagSeen ??= new Map()), asked = (m.baseAsk ??= new Set()), wait = new Set();
+    for (const key of new Set([...systems.map((s) => s.key), ...Object.keys(all)])) {
+      const s = systems.find((x) => x.key === key) ?? { key, title: key.slice(key.indexOf(":") + 1), units: [] }, was = all[key] ?? [], acked = ackOrders(was, list, now), os = acked ?? was; // 2026-12-15 the orders a flagship (the one on duty or one put down) labelled done: ended, each alone
+      if (acked) next[key] = acked;
+      const live = os.filter((o) => !orderDone(o) && o.mark !== "keep" && !undelivered(o)); if (live.length) open[key] = live.map((o) => ({ at: o.at, to: o.to ?? o.sent?.id ?? fl[key] ?? null, plan: o.plan }));
+      for (const { to } of open[key] ?? []) if (!byId.has(to)) { wait.add(to); if (!away.has(to)) away.set(to, now); }
+      // the reports: looked for when the flagship stops (and when first seen), when it says an order is done, every 30 s for 10 minutes while an ended order is in no report, every 5 minutes while one is open; a look that failed, again (5 times)
+      const a = s.units.find((u) => u.id === fl[key]), k = a && stateOf(a).key, k0 = a && seen.get(a.id), q = scans.get(key) ?? { at: 0, bad: 0 }, late = os.filter((o) => o.endAt != null && now - o.endAt < 600000); if (a) seen.set(a.id, k);
+      const lost = now - q.at >= 30000 && late.length > 0 && (() => { const reps = reportsNow(); return late.some((o) => !reportOf(o, reps)); })(), gap = lost || (q.bad > 0 && q.bad < 5) ? 30000 : live.length ? 300000 : Infinity;
+      if ((a && k !== "working" && (k0 === undefined || k0 === "working")) || os.some((o, i) => o.endAt != null && was[i].endAt == null) || now - q.at >= gap) {
+        scans.set(key, { ...q, at: now }); const dir = a?.cwd || os.filter((o) => o.dir).at(-1)?.dir || s.units.find((u) => u.cwd)?.cwd, so = m.sorties.get(key);
+        cx.spawn(async () => { const ok = await this.mzReportScan(s, dir, a ? nameOf(a) : null, so); scans.set(key, { ...scans.get(key), bad: ok === false ? q.bad + 1 : 0 }); }); }
+      for (const o of os) if (o.base == null && now - (o.at ?? 0) < 60000 && !asked.has(`${key}|${o.at}`)) { asked.add(`${key}|${o.at}`); this.mzOrderBase(key, o.at, o.dir); } // an order without its folder list yet (a minute at most: later, files made since would count as there before)
+    }
+    for (const id of [...away.keys()]) if (!wait.has(id)) away.delete(id);
+    if (Object.keys(next).length) setShared("hansol.mzOrders", { ...(shared("hansol.mzOrders") ?? {}), ...next });
+    if (JSON.stringify(open) !== JSON.stringify(m.open ?? {})) { m.open = open; cx.notify(); }
+  }
+  /** How the orders os (open ones that arrived) of the flagship id stand, it and whoever works for it taken together (mz-report.js standOf): the badge, the ship, the middle picture and an order's line all ask this.
+   *  Its crew: named in an order's plan, added by it, or in its mission. */
+  mzStand(systems, key, id, os = (this.mz.open?.[key] ?? []).filter((o) => o.to === id)) {
+    const m = this.mz, now = Date.now(), units = systems.flatMap((s) => s.units), f = units.find((a) => a.id === id), so = m.sorties?.get(key), plan = new Set(os.flatMap((o) => String(o.plan ?? "").split(/[,\s]+/)));
+    if (!f && os.length && now - (m.away?.get(id) ?? now) < AWAY_MS) return "working"; // (out of the list for a moment: moved, or not read yet)
+    const one = (a) => ({ state: a.status !== "blocked" && (Number(a.helpers) > 0 || (a.status === "done" && a.shell_active)) ? "working" : stateOf(a).key, since: a.since });
+    return standOf(f ? one(f) : null, units.filter((a) => a.id !== id && (plan.has(a.address) || a.parent_id === id || (so?.flag === id && so.crew.includes(a.id)))).map(one), Math.max(0, ...os.map((o) => o.at ?? 0)), now);
+  }
+  /** The flagship a's, as every view shows it (the review command flagst first). */
+  mzFlagStand(systems, key, a) { const look = this.mz.flagLook; return look && STATE[look] ? (look === "blocked" ? "decision" : look) : this.mzStand(systems, key, a.id); }
 
   /** The whole MOSSES floor into `shell` (the office's root); returns this.floorTail(...). left: { width, height } of the floor. */
   mossesFloor(shell, list, sel, left, termOn, cx) {
@@ -806,8 +852,7 @@ export class MossesPart {
 
     this.ph("mz-data");
     // ---- the data: systems (work spaces), satellites (agents, numbered in the systems' order), incoming (waiting approvals)
-    if (!m.sorties) { m.sorties = new Map(Object.entries(shared("hansol.mzSorties") ?? {})); for (const so of m.sorties.values()) if (!so.backAt) for (const id of so.ids) (m.ordered ??= new Map()).set(id, { at: so.at, work: true }); } // 2026-12-12 missions kept across a reload
-    const { byId, systems, units } = this.mzSystems(this.mzQuiet(list));
+    this.mzMissions(); const { byId, systems, units } = this.mzSystems(this.mzQuiet(list));
     if (m.cmdTap || m.cmdReq != null) this.mzReview(systems, cx);
     if (m.noteReq) { const [what, t] = m.noteReq, cut = t.indexOf(":"), title = cut > 0 ? t.slice(0, cut) : t, s = systems.find((x) => String(x.title) === title); m.noteReq = null;
       if (s && what === "note" && cut > 0) this.mzOrderNote(s, t.slice(cut + 1), "점검", null);
@@ -815,7 +860,6 @@ export class MossesPart {
         if (reps.length) { const k = { ...(shared("hansol.mzReports") ?? {}) }; for (const p of reps) delete k[p]; setShared("hansol.mzReports", k); } } } // (a report that came under a review order is forgotten: the next look finds it again under a real order)
     if (m.sysFoldReq != null) { const s = systems.find((x) => String(x.title) === m.sysFoldReq); m.sysFoldReq = null; if (s) cx.timer.after(0, () => sysFold(s.key)); }
     if (m.repReq) { const [what, t] = m.repReq; m.repReq = null; this.mzReportScanAll(systems).then(() => { const s = systems.find((x) => String(x.title) === t); if (what !== "report") openReport(reportPick(s?.key ?? null)); }); }
-    this.mzFlagJoin(systems, now, cx); this.mzCrewJoin(systems, now);
     if (m.menuReq != null) { const sy = systems[Number(m.menuReq) || 0]; this.mzMenuOpen = m.menuReq === "off" || !sy ? null : { key: sy.key, at: now }; m.menuReq = null; this.mzBusy(1300); } // (review: hansol.mosses:menu:<n>|off)
     if (m.orderReq) { const [f, t] = m.orderReq, keys = systems.map((s) => s.key); m.orderReq = null; cx.timer.after(0, () => setShared("hansol.mzOrder", moveOrder(keys, f, t))); }
     { const seen = (m.seen ??= new Set()), born = (m.born ??= new Map()), gone = (m.gone ??= new Map()), first = !m.seenInit, ships = new Set(systems.map((s) => this.mzFlagOf(s)?.id)); m.seenInit = true; // arrivals and departures (none on the first look)
@@ -833,20 +877,10 @@ export class MossesPart {
     { const od = (m.ordered ??= new Map()); // 2026-12-11 a satellite that took an order: once it has worked and stopped, its report flies back to the carrier
       for (const [id, o] of od) { const a = byId.get(id), k = a ? stateOf(a).key : null;
         if (!a || now - o.at > 7200000) od.delete(id); else if (k === "working") o.work = true; else if (o.work && (k === "done" || k === "idle")) { od.delete(id); mzBeam(id, CARRIER, STATE.done.color, now); if (![...(m.sorties?.values() ?? [])].some((so) => so.flag === id)) this.mzLog(`지령 보고 · ${nameOf(a)}`, STATE.done.color); } } } // (a flagship's report: one line below, 기함 보고)
-    { const fl = shared("hansol.mzFlag") ?? {}, ords = shared("hansol.mzOrders") ?? {}, fst = (m.flagSeen ??= new Map()); // 2026-12-12 the flagships' reports (mz-report.js): looked for when a flagship stops working (and once when first seen)
-      for (const s of systems) { const ack = (all = shared("hansol.mzOrders")) => ackOrders(all?.[s.key], s.units, Date.now()); // 2026-12-15 the orders a flagship (the one on duty or one put down) labelled done: ended, each alone
-        if (ack(ords)) cx.timer.after(0, () => { const l = ack(); if (l) setShared("hansol.mzOrders", { ...(shared("hansol.mzOrders") ?? {}), [s.key]: l }); });
-        const a = s.units.find((u) => u.id === fl[s.key]); if (!a) continue; const k = stateOf(a).key, was = fst.get(a.id); fst.set(a.id, k);
-        { const team = [a, ...new Set([...(m.sorties?.get(s.key)?.crew ?? []), ...crewOf(a.id, s.units.filter(reachable)).added.map((x) => x.id)])].map((x) => (typeof x === "string" ? byId.get(x) : x)).filter(Boolean).map((u) => ({ state: stateOf(u).key, since: u.since }));
-          const ended = stampEnds(ords[s.key], team, now); if (ended) cx.timer.after(0, () => setShared("hansol.mzOrders", { ...(shared("hansol.mzOrders") ?? {}), [s.key]: stampEnds(shared("hansol.mzOrders")?.[s.key], team, Date.now()) ?? ended })); } // 2026-12-12 the orders before the flagship and its mission's crew (with its added crew) all went done / idle, quiet 2 minutes: ended (o.endAt, mz-report.js)
-        if (k !== "working" && (was === undefined || was === "working")) { const so = m.sorties?.get(s.key); cx.timer.after(0, () => this.mzReportScan(s, a.cwd || s.units.find((u) => u.cwd)?.cwd, nameOf(a), so)); } } // (2026-12-15 after the draw: starting its program took 50-70 ms of it)
-      const ob = (m.baseAsk ??= new Set()); // an order without its folder list yet (a minute at most: later, files made since would count as there before)
-      for (const [key, list] of Object.entries(ords)) for (const o of list ?? []) if (o.base == null && now - (o.at ?? 0) < 60000 && !ob.has(`${key}|${o.at}`)) { ob.add(`${key}|${o.at}`); cx.timer.after(0, () => this.mzOrderBase(key, o.at, o.dir)); } }
     { const msgs = this.feed?.state?.messages ?? [], last = m.msgAt; let top = last ?? 0; // agent -> agent (hc send between them, e.g. a flagship's orders): a beam from moon to moon (the first look only learns)
       for (const e of msgs) { if (last != null && e.at > last) { mzBeam(e.from, e.to, NEON, now);
         for (const so of m.sorties?.values() ?? []) if (so.flag && (e.from === so.flag || e.to === so.flag) && !so.backAt) { so.flow.push({ from: e.from, to: e.to, at: e.at }); if (so.flow.length > 40) so.flow.shift(); const mate = e.from === so.flag ? e.to : e.from; if (!so.crew.includes(mate)) so.crew.push(mate); if (e.to === so.flag) setShared("hansol.mzQuiet", { ...(shared("hansol.mzQuiet") ?? {}), [mate]: false }); } } // the flagship and its crew, both ways: the 기함 지령 window's 교신 log and the lines
         top = Math.max(top, e.at); } m.msgAt = top; }
-    { const key = [...(m.sorties ?? [])].map(([k, so]) => `${k}:${so.flow.length}:${so.pend ?? ""}:${so.pid ?? ""}:${so.more ?? 0}:${so.flag ?? ""}:${so.backAt ?? 0}:${so.ids.length}`).join("|"); if (key !== m.soKey) { m.soKey = key; const all = Object.fromEntries(m.sorties ?? []); cx.timer.after(0, () => setShared("hansol.mzSorties", all)); } } // (saved when a mission changes)
     for (const [k, so] of m.sorties ?? []) { // 2026-12-12 the double flies back once every satellite it ordered has reported (m.ordered), and is gone after the flight
       { const busy = [so.flag, ...so.crew].some((id) => { const a = id && byId.get(id); return !!a && ["working", "blocked"].includes(stateOf(a).key); }); if (busy) so.calm = null; else so.calm ??= now; } // 2026-12-12 the mission lasts while its flagship or any of its crew works (the flagship rests between its turns)
       if (!so.backAt && !so.pend && so.ids.every((id) => !m.ordered?.has(id)) && so.calm && now - so.calm > 15000) { so.backAt = now; this.mzBusy(SORTIE_MS + 200); this.mzLog(`기함 보고 · ${so.title} · 지시 ${so.flow.filter((f) => f.from === so.flag).length} · 회신 ${so.flow.filter((f) => f.to === so.flag).length}`, STATE.done.color);
@@ -945,8 +979,8 @@ export class MossesPart {
       : wait ? { look: "waiting", text: `AWAITING ${pad2(wait)}`, colour: WORK, tip: `보고 ${wait}건 기다림`, live: true }
       : { look: "idle", text: "STANDBY", colour: P.muted, tip: "대기 중", live: false };
   }
-  /** The picture's state: a flagship waits for the person's decision (the drawer's "결정 필요" and the ships' amber outline: needsDecision) before sending, waiting, idle. */
-  mzMainLook(systems, cs) { const look = this.mz.flagLook, ask = (f) => !!f && (look ? look === "blocked" : needsDecision(f)); return systems.some((s) => ask(this.mzFlagOf(s))) ? "decision" : cs.look; }
+  /** The picture's state: a flagship waits for the person (its dialog, or stopped with an order open: the drawer's badge and the ships' amber outline say the same, mzFlagStand) before sending, waiting, idle. */
+  mzMainLook(systems, cs) { return systems.some((s) => { const f = this.mzFlagOf(s); return f && asksPerson(this.mzFlagStand(systems, s.key, f)); }) ? "decision" : cs.look; }
   /** 2026-12-12 W2 every order's hc send: the text itself, its line breaks as " ⏎ " (hc send drops them); over 8,000 characters whole into <folder>/.mosses/orders (mz-command.js orderFile), the send says where. */
   async mzSendText(address, text, folder) {
     const f = orderFile(text, folder, Date.now());
@@ -975,16 +1009,20 @@ export class MossesPart {
       if (plan.sends.length) mzFire(flag ? flag.id : null, plan.sends.map((s) => s.id), [], 1, t); // 2026-12-12 the order's flight (MzOrbit), was a plain beam per send
       if (plan.sends.length) { const so = (m.sorties ??= new Map()), was = so.get(cur.key), keep = was && !was.backAt; // the carrier's double flies to this planet (one per planet: a new order joins it)
         so.set(cur.key, { ...(keep && was.pend ? was : {}), key: cur.key, title: String(cur.title), at: keep ? was.at : t, text: said, ids: [...new Set([...(keep ? was.ids : []), ...plan.sends.map((s) => s.id)])], held: plan.held.map((a) => a.id),
-          flag: flag?.id ?? null, flow: keep ? was.flow : [], crew: keep ? was.crew : [], backAt: null, st: null }); this.mzBusy(SORTIE_MS + 400); }
+          flag: flag?.id ?? (keep ? was.flag : null), flow: keep ? was.flow : [], crew: keep ? was.crew : [], backAt: null, st: null }); this.mzBusy(SORTIE_MS + 400); }
       if (plan.sends.length) this.mzLog(flag ? `기함 지령 · ${nameOf(flag)}` : `지령 송신 · ${plan.sends.length}척`);
       if (flag) { const s = plan.sends[0]; this.mzOrderNote(cur, said, nameOf(flag), flag, no, { st: "wait", hold: !s, to: flag.address, id: flag.id, sid: anew?.fresh ? null : flag.session_id ?? null, fresh: !!anew?.fresh, role: !!anew?.role, body: plan.body }); } // (sent by mz-deliver.js: now, or once no approval is waited for) // 2026-12-12 kept with its reports to come (mz-report.js)
-      if (plan.held.length) { const names = plan.held.map((a) => taskOf(a) || nameOf(a)).join(", "); this.mzLog(`지령 보류 · ${names}`, amber); try { notify({ title: "지령 보류 (승인 대기)", body: names.slice(0, 120) }); } catch {} }
+      if (plan.held.length) { const names = plan.held.map((a) => taskOf(a) || nameOf(a)).join(", ");
+        if (flag) { this.mzLog(`지령 보류 · ${names}`, amber); try { notify({ title: "지령 보류 (승인 대기)", body: names.slice(0, 120) }); } catch {} }
+        else { this.mzLog(`지령 보내지 않음 · 승인 대기 · ${names}`, amber); try { notify({ title: "지령 보내지 않음 (승인 대기)", body: `${names.slice(0, 100)} · 글과 고른 위성은 남겨 둠` }); } catch {} } }
+      const onSys = shared("hansol.mzCarrier")?.sys, again = (ids) => { try { if (!["", said].includes(input.value().trim()) || shared("hansol.mzCarrier")?.sys !== onSys) throw 0; input.set_value(said); (this.mzPicks ??= new Map()).set(cur.key, new Set(ids)); } catch { this.mzLog(`보내지 못한 글 · ${said}`, ROSE); } }; // 2026-12-17 (#106) a direct order not sent: its text and those satellites stay, to press again (another text typed, or another work space chosen, meanwhile: those stay, the text goes to the log)
+      if (!flag && plan.held.length) again(plan.held.map((a) => a.id));
       if (flag) { this.mzDeliver(c2); c2.notify(); return; }
       m.sending = (m.sending ?? 0) + plan.sends.length;
       c2.spawn(async (c3) => { const bad = [];
-        await Promise.all(plan.sends.map(async (s) => { try { const r = await this.mzSendText(s.address, s.text, cur.units.find((u) => u.id === s.id)?.cwd); if (r?.code) bad.push(`${s.address}: ${String(r.stderr || r.code).slice(0, 80)}`); } catch (e) { bad.push(`${s.address}: ${String(e?.message ?? e).slice(0, 80)}`); } }));
+        await Promise.all(plan.sends.map(async (s) => { try { const r = await this.mzSendText(s.address, s.text, cur.units.find((u) => u.id === s.id)?.cwd); const why = sendFailed(r); if (why) bad.push([s, why]); } catch (e) { bad.push([s, String(e?.message ?? e)]); } }));
         m.sending = Math.max(0, (m.sending ?? 0) - plan.sends.length);
-        if (bad.length) { this.mzLog(`지령 실패 · ${bad.length}건`, ROSE); try { notify({ title: "지령 전송 실패", body: bad.join("\n").slice(0, 200) }); } catch {} }
+        if (bad.length) { again([...plan.held.map((a) => a.id), ...bad.map(([s]) => s.id)]); this.mzLog(`지령 실패 · ${bad.length}건`, ROSE); try { notify({ title: "지령 전송 실패", body: bad.map(([s, why]) => `${s.address}: ${why.slice(0, 80)}`).join("\n").slice(0, 200) }); } catch {} }
         c3.notify(); });
       c2.notify();
   }
@@ -992,11 +1030,12 @@ export class MossesPart {
   // A row per work space (its state, the flagship's state or "결정 필요", a dot per open order, amber = waiting on a decision);
   // the chosen row unfolds below (the order box, open orders with 완료 처리 · 보관, the done ones behind 지난 지령, the crew and direct orders, 2026-12-15 its reports: 완료 보고서). All the reports, read at ease: their own window (mzReportView). Dragged by the head anywhere (hansol.mzDrawerAt).
   mzCarrierView(X, Y, W, H, systems, cx) {
+    systems = [...systems, ...Object.keys(this.mz.open ?? {}).filter((k) => !systems.some((s) => s.key === k)).map((key) => ({ key, title: key.slice(key.indexOf(":") + 1), units: [], rings: [] }))]; // 2026-12-17 (#106) a work space with no agent left, an order of it still open
     const m = this.mz, amber = STATE.blocked.color, cv = shared("hansol.mzCarrier") ?? {}, ordersBy = shared("hansol.mzOrders") ?? {}, cur = systems.find((s) => s.key === cv.sys) ?? systems.find((s) => s.key === lastSentSys(ordersBy, systems.map((x) => x.key))) ?? systems.find((s) => (shared("hansol.mzFlag") ?? {})[s.key]) ?? systems[0];
     const put = (o) => setShared("hansol.mzCarrier", { ...(shared("hansol.mzCarrier") ?? {}), ...o }), cs = this.mzCarrierState();
     // 2026-12-15 (user) this work space's reports come here too: each unread one as its title and gist (mz-report.js reportGist; the text itself: 크게 보기 or REPORT), till 확인 or 크게 보기
     // (it may have come unseen); none unread: the latest's title alone
-    const unified = reportsNow(), reps = unified.filter((r) => r.sys === cur?.key), fresh = reps.filter((r) => r.unread), shownReps = fresh.length ? fresh : reps.slice(0, 1), gists = (this.mzCvGists ??= new Map()); // (gists: path -> its gist, read in once)
+    const unified = reportsNow(), reps = unified.filter((r) => r.sys === cur?.key), fresh = reps.filter((r) => r.unread), shownReps = fresh.length ? fresh : reps.slice(0, 1), gists = (this.mzCvGists ??= new Map()), gk = (r) => `${r.path}|${r.title}|${r.nos}`; // (gists: a report as last read -> its gist, read in once)
     const box0 = v_flex().id("mz-cv");
     const frame = glass(box0.absolute().left(X).top(Y).max_h(H).w(W).px(12).py(10).gap(8), R_OUT).border(1).border_color(NEON + "44").on_mouse_down("left", stop).on_mouse_down("right", stop).on_scroll_wheel(stop)
       .on_window_mouse_move((e, c2) => { const d = m.ddrag; if (!d || (d.x == null && Math.hypot(e.position.x - d.px, e.position.y - d.py) < 5)) return; d.x = d.x0 + e.position.x - d.px; d.y = d.y0 + e.position.y - d.py; c2.notify(); }) // (dragged by its head: it follows the pointer anywhere)
@@ -1011,16 +1050,16 @@ export class MossesPart {
     if (!cur) return frame.child(head).child(cap("작업공간 없음"));
     const err = this.mzCmdErr && Date.now() - this.mzCmdErr.at < 4000 ? this.mzCmdErr.text : null;
     const flagOf = (s) => this.mzFlagOf(s);
-    const lineOf = (s) => { const fl = s.units.filter(reachable), fa = flagOf(s), mine = unified.filter((r) => r.sys === s.key), prog = orderProgress(ordersBy[s.key], mine);
+    const lineOf = (s) => { const fl = s.units.filter(reachable), fa = flagOf(s), mine = unified.filter((r) => r.sys === s.key), st = fa ? this.mzFlagStand(systems, s.key, fa) : (m.open?.[s.key] ?? []).some((o) => this.mzStand(systems, s.key, o.to, [o]) === "gone") ? "gone" : null;
       return { ...spaceLine({ flagId: fa?.id ?? null, so: m.sorties?.get(s.key), unread: mine.filter((r) => r.unread).length, crew: fl.filter((a) => a.id !== fa?.id).length, added: crewOf(fa?.id, fl).added.length }),
-        fa, ask: !!fa && needsDecision(fa), prog, view: orderView(ordersBy[s.key], prog.lastAt) }; };
+        fa, st, ask: asksPerson(st), view: orderView(ordersBy[s.key]) }; };
     const lines = systems.map(lineOf), ST_C = { none: tn("#6d83a3"), launch: NEON, mission: WORK, report: FLAG_C, idle: STATE.idle.color };
     // the rows: one per work space, its open orders as dots
     const dot = (k, colour) => div().id(k).flex_none().w(9).h(9).rounded(5).bg(colour);
-    const row = (s, i) => { const l = lines[i], on = s.key === cur.key, fs = l.fa ? stateOf(l.fa) : null;
-      const badge = l.ask ? div().id(`mz-cv-ask-${i}`).flex_none().px(5).h(17).flex().items_center().rounded(3).bg(amber + "26").border(1).border_color(amber).cursor_pointer().tooltip(tipText("기함이 결정을 기다림", "누르면 기함 터미널 열기"))
-          .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); this.mzOpen(l.fa, c2); }).child(cap("! 결정 필요", amber))
-        : div().flex_none().px(5).h(17).flex().items_center().rounded(3).border(1).border_color((l.state === "launch" ? NEON : fs ? sc(fs.key) : tn("#6d83a3")) + "88").child(l.state === "launch" ? cap("기함 출격 중", NEON) : cap(fs ? `기함 ${fs.label}` : "기함 없음", fs ? sc(fs.key) : tn("#6d83a3")));
+    const row = (s, i) => { const l = lines[i], on = s.key === cur.key, bc = l.state === "launch" ? NEON : l.st === "gone" ? ROSE : l.st ? sc(l.st) : tn("#6d83a3");
+      const badge = l.ask ? div().id(`mz-cv-ask-${i}`).flex_none().px(5).h(17).flex().items_center().rounded(3).bg(amber + "26").border(1).border_color(amber).cursor_pointer().tooltip(tipText(l.st === "stopped" ? "지령이 남았는데 2분 넘게 멈춤" : "기함이 결정을 기다림", "누르면 기함 터미널 열기"))
+          .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); this.mzOpen(l.fa, c2); }).child(cap(`! ${STAND[l.st]}`, amber))
+        : div().flex_none().px(5).h(17).flex().items_center().rounded(3).border(1).border_color(bc + "88").child(cap(l.state === "launch" ? "기함 출격 중" : STAND[l.st] ?? (l.st ? `기함 ${STATE[l.st].label}` : "기함 없음"), bc));
       const dots = l.view.open.map((o, j) => dot(`mz-cv-d-${i}-o${j}`, sentMark(o)?.bad ? ROSE : l.ask ? amber : WORK)); // (2026-12-15 user: a done order is not shown here at all)
       return v_flex().id(`mz-cv-p-${i}`).flex_none().px(10).py(7).gap(5).rounded(R_IN).border(1).border_color(on ? NEON : l.ask ? amber + "66" : "#00000000").bg(on ? NEON + "14" : "#00000000").cursor_pointer().hover((e) => e.bg(NEON + "0f"))
         .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ sys: s.key }); c2.notify(); })
@@ -1070,19 +1109,21 @@ export class MossesPart {
     const replies = (o) => { const so = m.sorties?.get(cur.key); if (!so?.flag) return null; const next = (ordersBy[cur.key] ?? []).find((x) => x.at > o.at)?.at ?? Infinity, fl = so.flow.filter((f) => f.at >= o.at && f.at < next);
       const sent = new Set(fl.filter((f) => f.from === so.flag).map((f) => f.to)), back = new Set(fl.filter((f) => f.to === so.flag && sent.has(f.from)).map((f) => f.from)); return sent.size ? `위성 ${back.size}/${sent.size} 회신` : null; };
     const textLines = (t) => v_flex().children(String(t).split(/\r?\n/).map((ln) => div().min_h(16).child(ln || " "))); // (a line each: the order's own line breaks)
-    const orderRow = (o, i, done) => { const k = `${cur.key}|${o.at}`, full = openO.has(k), title = String(o.text ?? "").split(/\r?\n/).find((t) => t.trim()) ?? "", sm = done ? null : sentMark(o), rp = done || sm ? null : replies(o);
+    const orderRow = (o, i, done) => { const k = `${cur.key}|${o.at}`, full = openO.has(k), title = String(o.text ?? "").split(/\r?\n/).find((t) => t.trim()) ?? "", sm = done ? null : sentMark(o), rp = done || sm ? null : replies(o), who = planText(o.plan, (x) => { const a = cur.units.find((u) => u.address === x); return a && nameOf(a); }) ?? (done || sm || !o.n ? null : "아직 안 정함");
+      const rep = done ? reportOf(o, unified) : null, st = done || sm ? null : this.mzStand(systems, cur.key, o.to ?? o.sent?.id ?? flag?.id, [o]), halt = st === "stopped" || st === "gone" ? cap(st === "gone" ? STAND.gone : "멈춤 · 완료 기록 없음", st === "gone" ? ROSE : amber) : null;
       return v_flex().id(`mz-cv-o-${done ? "d" : "o"}${i}`).flex_none().gap(3).px(9).py(6).rounded(R_IN).border_l(2).border_color(done ? WORK + "55" : sm?.bad ? ROSE : li.ask ? amber : WORK).bg(tn("#0a1323cc"))
         .child(div().id(`mz-cv-ot-${done ? "d" : "o"}${i}`).cursor_pointer().tooltip(tipText(full ? "접기" : "전체 글 보기")).on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); if (full) openO.delete(k); else openO.add(k); c2.notify(); })
           .child(full ? div().text_size(12).font_family(KO).text_color(tn("#dbe6f3")).child(textLines(o.text ?? "")) : div().truncate().text_size(12.5).font_weight(600).font_family(KO).text_color(tn("#f2f7fd")).child(title)))
-        .child(h_flex().gap(6).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child([dayTime(o.at), rp].filter(Boolean).join(" · "))).children(sm ? [div().id(`mz-cv-sent-${i}`).flex_none().tooltip(tipText(sm.text, sm.why ?? "")).child(cap(sm.text, sm.bad ? ROSE : amber))] : []).child(div().flex_1())
+        .child(h_flex().gap(6).items_center().child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child([dayTime(o.at), rp].filter(Boolean).join(" · "))).children(who ? [div().id(`mz-cv-who-${done ? "d" : "o"}${i}`).min_w(0).truncate().tooltip(tipText("담당", who)).text_size(10.5).font_family(KO).text_color(o.plan ? FLAG_C : tn("#8fb4d8")).child(`담당 · ${who}`)] : []).children(sm ? [div().id(`mz-cv-sent-${i}`).flex_none().tooltip(tipText(sm.text, sm.why ?? "")).child(cap(sm.text, sm.bad ? ROSE : amber))] : []).children(halt ? [halt] : []).child(div().flex_1())
+          .children(!done ? [] : rep ? [chipBtn(`mz-cv-orep-${i}`, "보고서", FLAG_C, "이 지령의 통합 보고서 보기", () => openReport(rep.path))] : [cap("보고서 없음", tn("#6d83a3"))])
           .children(done ? [chipBtn(`mz-cv-reopen-${i}`, "다시 진행", WORK, "진행 중으로 되돌리기", () => mark(o, "open"))]
             : [chipBtn(`mz-cv-done-${i}`, "완료 처리", STATE.done.color, "지난 지령으로 옮기기", () => mark(o, "done"))])
           .child(chipBtn(`mz-cv-keep-${done ? "d" : "o"}${i}`, "보관", tn("#8fb4d8"), "목록에서 빼기\n기록은 남음", () => mark(o, "keep")))); };
     if (m.past !== cur.key || !li.view.done.length) m.past = null; // the done orders unfolded (this work space's key): folded again with another one chosen, none left, or the drawer closed
     const pastHead = m.past ? h_flex().flex_none().gap(6).items_center().child(cap(`지난 지령 ${li.view.done.length}`)).child(div().flex_1())
       .child(chipBtn("mz-cv-dkeep", "모두 보관", tn("#8fb4d8"), "모두 목록에서 빼기\n기록은 남음", () => { const all = shared("hansol.mzOrders") ?? {}; let l2 = all[cur.key]; for (const o of li.view.done) l2 = markOrder(l2, o.at, "keep"); setShared("hansol.mzOrders", { ...all, [cur.key]: l2 }); })) : null;
-    const toRead = fresh.filter((r) => !gists.has(r.path)); if (toRead.length) cx.timer.after(0, (c2) => { for (const r of toRead) { if (gists.has(r.path)) continue; gists.set(r.path, null); c2.spawn(async (c3) => { const md = await this.mzReportText(r.path); gists.set(r.path, md.text == null ? { err: md.err } : reportGist(md.text)); c3.notify(); }); } }); // (after the draw)
-    const repRow = (r, i) => { const g = r.unread ? gists.get(r.path) : null;
+    const toRead = fresh.filter((r) => !gists.has(gk(r))); if (toRead.length) cx.timer.after(0, (c2) => { for (const r of toRead) { if (gists.has(gk(r))) continue; gists.set(gk(r), null); c2.spawn(async (c3) => { const md = await this.mzReportText(r.path); gists.set(gk(r), md.text == null ? { err: md.err } : reportGist(md.text)); c3.notify(); }); } }); // (after the draw)
+    const repRow = (r, i) => { const g = r.unread ? gists.get(gk(r)) : null;
       return v_flex().id(`mz-cv-rp-${i}`).flex_none().gap(3).px(9).py(6).rounded(R_IN).border_l(2).border_color(r.unread ? FLAG_C : FLAG_C + "55").bg(tn("#0a1323cc"))
         .child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_size(12.5).font_weight(r.unread ? 700 : 500).font_family(KO).text_color(tn("#f2f7fd")).child(unifiedTitle(r.title)))
           .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(dayTime(r.at))))
@@ -1158,10 +1199,11 @@ export class MossesPart {
   async mzOrderAnew(cur, picks, flag, c, input, said, fresh) {
     let role = null; try { role = await readTextFile(roleFile()); } catch {}
     if (!role) this.mzLog("역할 파일을 읽지 못함 · 역할 없이 보냄", ROSE);
+    if (!fresh && !roleDue(cur.key, flag)) return this.mzOrder(cur, picks, flag, c, input, said); // (two orders at once: the first has it)
     this.mzOrder(cur, picks, flag, c, input, said, { fresh, role });
   }
   /** The order as at launch, its crew listed whole. */
-  mzBrief(cur, flag, picks, said, no) { return briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd }, no); }
+  mzBrief(cur, flag, picks, said, no) { return briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd, crewRole: crewRole() }, no); }
   /** 2026-12-16 (기함 지령 #58) What follows the order no that went into a new session alone (mz-deliver.js remind): the crew and the role, no order's head (it is none). null: the role file was not read. */
   async mzRoleText(key, id, no) {
     let role = null; try { role = await readTextFile(roleFile()); } catch {}
@@ -1179,13 +1221,13 @@ export class MossesPart {
     const fleet = cur.units.filter(reachable), flag = fleet.find((a) => a.id === shared("hansol.mzFlag")?.[cur.key]) ?? null;
     const off = new Set(shared("hansol.mzCrewOff")?.[cur.key] ?? []), over = new Set(crewOf(flag?.id, fleet).over.map((a) => a.id)), crew = fleet.filter((a) => a.id !== flag?.id && !off.has(a.id) && !over.has(a.id)); // (over the cap: not its crew)
     const said = String(text ?? input?.value() ?? "").trim(), picks = new Set(crew.map((a) => a.id));
-    if (flag && said && roleDue(cur.key, flag)) { try { input?.set_value(""); } catch {} this.mzLog(`기함 세션이 바뀜 · ${nameOf(flag)} · 역할 다시 전달`, FLAG_C); c2.spawn((c3) => this.mzOrderAnew(cur, picks, flag, c3, null, said, false)); return; }
+    if (flag && said && roleDue(cur.key, flag)) { try { input?.set_value(""); } catch {} this.mzLog(`기함 역할 전달 · ${nameOf(flag)} · 지령에 함께 보냄`, FLAG_C); c2.spawn((c3) => this.mzOrderAnew(cur, picks, flag, c3, null, said, false)); return; }
     if (flag) { this.mzOrder(cur, picks, flag, c2, input, text); return; } // the flagship on duty takes the next order
     const err = (t) => { this.mzCmdErr = { text: t, at: Date.now() }; c2.notify(); };
     if (!said || so) return err("지령을 입력하세요");
     const sp = spaces().find((s) => s.name === String(cur.title)); if (!sp) return err("작업 공간을 찾지 못함");
     const m = this.mz, t = Date.now(), name = `기함 ${hms(t).slice(0, 5)}`, folder = cur.units.find((a) => a.cwd)?.cwd, no = nextOrderNo(shared("hansol.mzOrders"));
-    const brief = briefing({ id: null }, crew.map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: sp.id, folder }, no), long = brief.length > LONG_ORDER; // (where it may add crew: filled here, not guessed)
+    const brief = briefing({ id: null }, crew.map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: sp.id, folder, crewRole: crewRole() }, no), long = brief.length > LONG_ORDER; // (where it may add crew: filled here, not guessed)
     try { run("tab.new", { space: sp.id, name, ...(folder ? { folder } : {}), argv: flagArgv(roleFile(), long ? null : brief), focus: false }); } // a new agent of its own, apart from the crew, with its role and its first order (#39: by hc send once ready, a claude still starting lost it)
     catch (e) { return err(`기함 출격 실패: ${String(e?.message ?? e).slice(0, 60)}`); }
     try { input?.set_value(""); } catch {}
@@ -1213,7 +1255,7 @@ export class MossesPart {
       const { added, over } = crewOf(fid, s.units), known = new Set(TOLD.get(fid) ?? []), busy = s.units.filter((a) => (added.includes(a) || known.has(a.address)) && stateOf(a).key === "working");
       if (busy.length && !(m.sorties?.get(s.key) && !m.sorties.get(s.key).backAt)) (m.sorties ??= new Map()).set(s.key, { key: s.key, title: String(s.title), at: now, text: "", ids: [], held: [], flag: fid, pend: null, flow: [], crew: busy.map((a) => a.id), backAt: null, st: null }); // (its crew at work: lines and AWAITING until they all rest)
       const so = m.sorties?.get(s.key);
-      for (const a of added) { const told = TOLD.get(fid) ?? []; if (!told.includes(a.address)) TOLD.set(fid, [...told, a.address]);
+      for (const a of added) { const told = TOLD.get(fid); if (told && !told.includes(a.address)) TOLD.set(fid, [...told, a.address]); // (never told: its first order lists them all)
         if (so && !so.backAt && so.flag === fid && !so.crew.includes(a.id)) { so.crew.push(a.id); mzBeam(fid, a.id, FLAG_C, now); }
         if (!seen.has(a.id)) { seen.add(a.id); this.mzLog(`기함 승무원 추가 · ${s.title} ${added.length}/${ADD_CAP}`, FLAG_C); } }
       for (const a of over) if (!seen.has(a.id)) { seen.add(a.id); this.mzLog(`추가 승무원 상한 ${ADD_CAP} 초과 · ${nameOf(a)} 합류 안 함`, ROSE); } }
@@ -1226,7 +1268,9 @@ export class MossesPart {
       if (up) { const name = so.pend;
         setShared("hansol.mzFlag", { ...(shared("hansol.mzFlag") ?? {}), [so.key]: a.id }); so.flag = a.id; so.ids = [...new Set([...so.ids, a.id])]; so.pend = null; so.long = false; so.more = 0; TOLD.set(a.id, so.told ?? []); (m.ordered ??= new Map()).set(a.id, { at: now, work: !idle }); mzFire(a.id, [], [], 1, now); this.mzLog(`기함 합류 · ${name}`, FLAG_C);
         cx.timer.after(0, (c2) => { joined(so.key, a, so.at); this.mzDeliver(c2); }); }
-      else if (!a && now - so.at > 90000) { this.mzLog(`기함 출격 실패 · ${so.pend} 가 1분 30초 안에 나타나지 않음`, ROSE); so.pend = null; so.backAt = now; cx.timer.after(0, () => launchLost(this, so.key, so.at)); } }
+      else if (!a && now - so.at > LATE_MS) { const tab = spaces().some((sp) => sp.tabs?.some((t) => t.name === so.pend)); // 2026-12-17 (#106) its terminal still there: it only starts slowly, and has its first order (a second launch would do that twice)
+        if (!tab || now - so.at > NEVER_MS) { this.mzLog(`기함 출격 실패 · ${so.pend} ${tab ? "가 10분 안에 나타나지 않음" : "터미널이 없음"}`, ROSE); so.pend = null; so.backAt = now; launchLost(this, so.key, so.at, tab); }
+        else if (!so.late) { so.late = true; this.mzLog(`기함이 늦음 · ${so.pend} · 나타나면 합류`, ROSE); try { notify({ title: "기함이 아직 나타나지 않음", body: `${so.title} · ${so.pend} 터미널 확인 필요 · 나타나면 합류` }); } catch {} } } }
   }
 
   // ---- 2026-12-12 the flagships' reports (mz-report.js): md files in <folder>/.mosses/reports, looked for when a flagship stops working, shown in the 기함 보고서 window.
@@ -1255,24 +1299,37 @@ export class MossesPart {
   /** The new reports in s's folder: kept (shared "hansol.mzReports"), each under its order (shared "hansol.mzOrders"), a log line each (a press opens it), one notice. so: the mission running there. */
   async mzReportScan(s, folder, flag, so) {
     if (!folder) return;
-    const busy = (this.mzRepBusy ??= new Set()); if (busy.has(folder)) return; busy.add(folder);
+    const busy = (this.mzRepBusy ??= new Set()); const dir = sameDir(folder); if (busy.has(dir)) return; busy.add(dir);
     try {
-      const names = await this.mzListReports(folder, false); if (!names) return;
-      const was = shared("hansol.mzReports") ?? {}, got = arrivals(names, new Set(names.filter((n) => was[reportPath(folder, n)])));
-      const gone = Object.keys(was).filter((p) => p.startsWith(`${reportPath(folder, "x.md").slice(0, -4)}`) && !names.includes(p.slice(p.lastIndexOf("/") + 1))); // a report deleted from the folder leaves the lists
-      if (gone.length) { const k = { ...was }; for (const p of gone) delete k[p]; setShared("hansol.mzReports", k); }
-      if (!got.length) return;
-      const add = {}, orders = (shared("hansol.mzOrders")?.[s.key] ?? []).map((o) => ({ ...o }));
-      for (const n of got) { const path = reportPath(folder, n); let text = null; try { text = await readTextFile(path); } catch {}
-        const o = orders[orderFor(orders, n)];
-        if (o) { o.reps = [...(o.reps ?? []), path]; if (so?.flag && !so.pend) { o.down = so.flow.filter((f) => f.from === so.flag).length; o.up = so.flow.filter((f) => f.to === so.flag).length; } }
-        add[path] = { sys: s.key, space: String(s.title), flag: flag ?? "-", at: Date.now(), title: reportTitle(text ?? "", n), order: o ? o.text : null, orderAt: o ? o.at : null };
-        this.mzLog(`보고 도착 · ${unifiedTitle(add[path].title)} · ${s.title}`, FLAG_C, isUnified(path) ? path : null); }
-      const t = trimReports({ ...(shared("hansol.mzReports") ?? {}), ...add }, shared("hansol.mzReportRead") ?? {});
-      setShared("hansol.mzReports", t.records); setShared("hansol.mzReportRead", t.read);
-      const now2 = shared("hansol.mzOrders") ?? {}; setShared("hansol.mzOrders", { ...now2, [s.key]: (now2[s.key] ?? []).map((o) => { const c = orders.find((x) => x.at === o.at); return c && (c.reps?.length ?? 0) !== (o.reps?.length ?? 0) ? { ...o, reps: c.reps, down: c.down ?? o.down, up: c.up ?? o.up } : o; }) }); // (onto the orders as they are now: a base put meanwhile stays)
-      try { notify({ title: `기함 보고서 도착 · ${s.title}`, body: Object.values(add).map((r) => r.title).join(", ").slice(0, 160) }); } catch {}
-    } finally { busy.delete(folder); }
+      const names = await this.mzListReports(folder, false); if (!names) return false;
+      const was = shared("hansol.mzReports") ?? {}, past = shared("hansol.mzReportPast") ?? {}, spelt = new Map([...Object.keys(past), ...Object.keys(was)].map((p) => [sameDir(p), p])), pathOf = (n) => { const p = reportPath(folder, n); return spelt.get(sameDir(p)) ?? p; }, kept = names.filter((n) => was[pathOf(n)]), got = arrivals(names, new Set([...kept, ...names.filter((n) => past[pathOf(n)])])); // (past: no longer kept, trimReports: not new again; spelt: C:\\w and C:/w are one folder)
+      const old = kept.filter((n) => isUnified(n) && (!was[pathOf(n)].nos || Date.now() - was[pathOf(n)].at < 86400000)); // read again for a day: it may have been half written, or finished since
+      const gone = [...Object.keys(was), ...Object.keys(past)].filter((p) => sameDir(p).startsWith(sameDir(reportPath(folder, "x.md")).slice(0, -4)) && !names.includes(p.slice(p.lastIndexOf("/") + 1))); // a report deleted from the folder leaves the lists
+      if (gone.length) for (const [k0, v] of [["hansol.mzReports", was], ["hansol.mzReportPast", past]]) if (gone.some((p) => v[p])) { const k = { ...v }; for (const p of gone) delete k[p]; setShared(k0, k); }
+      const add = {}, again = {}, said = [], unread = (this.mzUnread ??= new Map()), all = shared("hansol.mzOrders") ?? {}, orders = all[s.key] ?? [], here = (k, o) => k === s.key || (!!o.dir && sameDir(o.dir) === sameDir(folder)); let wait = false; // said: what each report says is done, { name, path, nos, more: the numbers new in one kept before }
+      const read = async (n) => { try { return await readTextFile(pathOf(n)); } catch { return null; } };
+      for (const n of old) { const text = await read(n), r = was[pathOf(n)]; if (!text) continue;
+        const nos = reportOrders(text), title = reportTitle(text, n); said.push({ name: n, nos, more: r.nos ? nos.filter((x) => !r.nos.includes(x)) : [] });
+        if (title !== r.title || String(nos) !== String(r.nos)) again[pathOf(n)] = { title, nos }; }
+      for (const n of got) { const path = pathOf(n), text = await read(n), tries = (unread.get(path) ?? 0) + 1;
+        if (!text && tries < 5) { unread.set(path, tries); wait = true; continue; } // (being written or locked: the next look)
+        unread.delete(path); const nos = isUnified(n) ? reportOrders(text) : [], own = (k) => all[k]?.some((o) => nos.includes(o.n) && here(k, o)), key = !nos.length || own(s.key) ? s.key : Object.keys(all).find(own) ?? s.key; // (two work spaces on one folder: its orders' own)
+        said.push({ name: n, path, nos, at: nos.length ? null : orders[orderFor(orders, n)]?.at });
+        const title = key === s.key ? String(s.title) : key.slice(key.indexOf(":") + 1);
+        add[path] = { sys: key, space: title, flag: (key === s.key ? flag : all[key].find((o) => nos.includes(o.n) && here(key, o)).flag) ?? "-", at: Date.now(), title: reportTitle(text ?? "", n), nos };
+        this.mzLog(`보고 도착 · ${unifiedTitle(add[path].title)} · ${title}`, FLAG_C, isUnified(path) ? path : null); }
+      if (Object.keys(add).length || Object.keys(again).length) { const now1 = { ...(shared("hansol.mzReports") ?? {}), ...add }; for (const [p, r] of Object.entries(again)) if (now1[p]) now1[p] = { ...now1[p], ...r };
+        const t = trimReports(now1, shared("hansol.mzReportRead") ?? {}), out = Object.keys(now1).filter((p) => !t.records[p]); if (out.length) setShared("hansol.mzReportPast", { ...(shared("hansol.mzReportPast") ?? {}), ...Object.fromEntries(out.map((p) => [p, 1])) });
+        setShared("hansol.mzReports", t.records); setShared("hansol.mzReportRead", t.read); }
+      // onto the orders as they are now (a base put meanwhile stays), in every work space of this folder. One set back by hand ends only by what is new; a report older than the order says nothing of it
+      const ends = (o) => said.some(({ name, nos, more }) => nos.includes(o.n) && (more?.includes(o.n) || (!o.base?.includes(name) && (!more || o.mark !== "open")))), now2 = shared("hansol.mzOrders") ?? {}; let hit = false;
+      const next = Object.fromEntries(Object.entries(now2).map(([k, l]) => [k, l.map((o) => { const reps = said.filter((r) => r.path && here(k, o) && (r.nos.length ? r.nos.includes(o.n) : k === s.key && r.at === o.at)).map((r) => r.path), end = here(k, o) && (o.endAt == null || o.mark === "open") && ends(o);
+        if (!reps.length && !end) return o; hit = true;
+        return { ...o, ...(end ? { endAt: Date.now(), mark: o.mark === "open" ? undefined : o.mark } : {}), ...(reps.length ? { reps: [...(o.reps ?? []), ...reps], ...(k === s.key && so?.flag && !so.pend ? { down: so.flow.filter((f) => f.from === so.flag).length, up: so.flow.filter((f) => f.to === so.flag).length } : {}) } : {}) }; })]));
+      if (hit) setShared("hansol.mzOrders", next);
+      if (Object.keys(add).length) try { notify({ title: `기함 보고서 도착 · ${s.title}`, body: Object.values(add).map((r) => r.title).join(", ").slice(0, 160) }); } catch {}
+      return !wait;
+    } finally { busy.delete(dir); }
   }
   /** Every system's folder looked at once (the review command report:<system>). */
   mzReportScanAll(systems) { const fl = shared("hansol.mzFlag") ?? {};
@@ -1318,11 +1375,10 @@ export class MossesPart {
       if (this.mzMenuOpen?.key === s.key && !this.mzMenuOpen.board) menuAt = [s, cx0, cy0, R];
       const orbit = { cx: cx0, cy: cy0, R, A1, A2, nr, colour: ask ? amber : tn(PALE), i, np: nps[i], src: `${A}/planet-${look.get(s.key)}.png` }; orbits.push(orbit);
       if (fa) { // 2026-12-12 (user, 14) its fixed place: right of the system's name (over the planet it was hard to see; off the orbits it never meets a moon)
-        const fst = m.flagLook && STATE[m.flagLook] ? { ...stateOf(fa), key: m.flagLook, label: STATE[m.flagLook].label } : stateOf(fa), fk = Math.round(0.96 * zk * 100) / 100, ship = shipOf(s.title), [fw, fh] = shipBox(ship, fk), nameW = Math.min(textW(String(s.title), 17 * zk), nameMax), capW = shut ? 0 : textW(`${this.mzLanded(s.units)} Agents`, 11) + (ask ? textW(`승인 대기 ${ask}`, 11) + 8 : 0) + (done ? textW(`작업 보고 ${done}`, 11) + 8 : 0), fx = nx + (big ? 0 : FOLD_W + Math.min(Math.max(nameW, capW), nameMax) + 14) + fw / 2, fy = shut ? rowY : g.ny + (big ? fh / 2 : 11 * zk); // (big: no name is drawn there - under the title, at its left) // (right of the name and of the line under it: the ship is taller than the name)
+        const stand = this.mzFlagStand(systems, s.key, fa), fAsk = asksPerson(stand), st = fAsk ? "blocked" : stand, fk = Math.round(0.96 * zk * 100) / 100, ship = shipOf(s.title), [fw, fh] = shipBox(ship, fk), nameW = Math.min(textW(String(s.title), 17 * zk), nameMax), capW = shut ? 0 : textW(`${this.mzLanded(s.units)} Agents`, 11) + (ask ? textW(`승인 대기 ${ask}`, 11) + 8 : 0) + (done ? textW(`작업 보고 ${done}`, 11) + 8 : 0), fx = nx + (big ? 0 : FOLD_W + Math.min(Math.max(nameW, capW), nameMax) + 14) + fw / 2, fy = shut ? rowY : g.ny + (big ? fh / 2 : 11 * zk); // (big: no name is drawn there - under the title, at its left) // (right of the name and of the line under it: the ship is taller than the name)
         if (!m.flagAt?.has(fa.id)) (m.flagAt ??= new Map()).set(fa.id, now); // first seen: it flies out of the carrier to there
-        flagSpots.push({ id: fa.id, ship, x: fx, y: fy, k: fk, st: fst.key, at: m.flagAt.get(fa.id) });
-        const fAsk = m.flagLook ? fst.key === "blocked" : needsDecision(fa); // (fAsk: the system's ask count is "ask", read above for capW; needsDecision: the CARRIER screen's badge reads the same)
-        const open = (c2) => { c2.stop_propagation(); this.mzOpen(fa, c2); }, tip = tipText([nameOf(fa).startsWith("기함") ? nameOf(fa) : `기함 ${nameOf(fa)}`, fAsk ? "결정 필요" : fst.label], "누르면 터미널 열기"); // 2026-12-12 W3 (user): the ship always opens its own terminal (orders and reports: the CARRIER screen)
+        flagSpots.push({ id: fa.id, ship, x: fx, y: fy, k: fk, st, at: m.flagAt.get(fa.id) });
+        const open = (c2) => { c2.stop_propagation(); this.mzOpen(fa, c2); }, tip = tipText([nameOf(fa).startsWith("기함") ? nameOf(fa) : `기함 ${nameOf(fa)}`, STAND[stand] ?? STATE[stand].label], "누르면 터미널 열기"); // 2026-12-12 W3 (user): the ship always opens its own terminal (orders and reports: the CARRIER screen)
         flagEls.push(() => div().id(`mz-fh-${fa.id}`).absolute().left(fx - fw / 2).top(fy - fh / 2).w(fw).h(fh).cursor_pointer().tooltip(tip).on_hover((hv) => { if (hv) SCENE.hot = fa.id; else if (SCENE.hot === fa.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { SCENE.hot = null; open(c2); })); } // (hot cleared on open: the window may cover the ship, its pointer-leave never comes) // (no text on the floor, user 2026-12-12: the ship alone; its state is in its lights)
       put(() => image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;

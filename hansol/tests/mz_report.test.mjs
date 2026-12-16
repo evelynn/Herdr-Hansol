@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spaceLine, fleetTotals, isUnified, unifiedTitle, orderProgress, orderDone, stampEnds, ackOrders, nextOrderNo, END_QUIET_MS, teamCalm, markOrder, orderView, enterOut, lastSentSys, clampBox, foldText, listCommand, listed, reportName, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, reportList, unifiedReports, trimReports, SHOW_MAX, KEEP, ORDERS_KEEP } from "../mods/hansol/mz-report.js";
+import { spaceLine, fleetTotals, isUnified, unifiedTitle, orderDone, standOf, asksPerson, reportOrders, reportOf, ackOrders, nextOrderNo, QUIET_MS, teamCalm, markOrder, orderView, enterOut, lastSentSys, clampBox, foldText, listCommand, listed, reportName, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, reportList, unifiedReports, trimReports, SHOW_MAX, KEEP, ORDERS_KEEP } from "../mods/hansol/mz-report.js";
 
 test("only plain markdown names in the folder itself are reports", () => {
   for (const n of ["20261212-101500-result.md", "20261212-101500-결과.md", "a.md", "A-b_c.1.MD"]) assert.equal(reportName(n), true, n);
@@ -98,50 +98,56 @@ test("the 전체 line sums every work space", () => {
 
 
 
-test("W1: combined reports, progress, folded orders", () => {
+test("W1: combined reports, folded orders", () => {
   assert.equal(isUnified("D:/w/.mosses/reports/통합-20261212-051000-화면.md"), true);
   assert.equal(isUnified("D:\\w\\.mosses\\reports\\20261212-051000-화면.md"), false);
   assert.equal(isUnified(null), false);
   assert.equal(unifiedTitle("[통합 보고] 화면 정리"), "화면 정리");
   assert.equal(unifiedTitle("화면"), "화면");
   assert.equal(unifiedTitle(""), "통합 보고서");
-  assert.deepEqual(orderProgress([{ at: 1 }, { at: 5 }, { at: 9 }], [{ at: 6 }, { at: 3 }]), { got: 3, done: 2, lastAt: 6 });
-  assert.deepEqual(orderProgress([{ at: 1 }], []), { got: 1, done: 0, lastAt: null });
-  assert.deepEqual(orderProgress(null, null), { got: 0, done: 0, lastAt: null });
   assert.deepEqual(foldText("a\nb\nc\nd"), { short: "a\nb\nc", more: true });
   assert.deepEqual(foldText("a\nb"), { short: "a\nb", more: false });
   assert.equal(foldText("x".repeat(500)).short.length, 150);
   assert.equal(foldText("x".repeat(500)).more, true);
 });
 
-test("orders done: by the team going quiet, a combined report, or by hand", () => {
-  const Q = 120000, o = [{ at: 100, text: "a" }, { at: 200, text: "b" }, { at: 300, text: "c" }];
-  const flag = (state, since) => ({ state, since });
-  // the flagship idles while a crew member works: nothing ends (the 06:44 defect: orders marked done too early)
-  assert.equal(stampEnds(o, [flag("idle", 250), flag("working", 240)], 250 + Q * 2), null);
-  assert.equal(stampEnds(o, [flag("idle", 250), flag("blocked", 240)], 250 + Q * 2), null);
-  // all quiet, but not long enough yet
-  assert.equal(stampEnds(o, [flag("idle", 250), flag("done", 240)], 250 + Q - 1), null);
-  assert.equal(teamCalm([flag("idle", 250), flag("done", 240)], 250 + Q - 1), null);
-  // all quiet for 2 minutes: the orders before the last of them went quiet end then (250), the later one not
-  const s1 = stampEnds(o, [flag("idle", 250), flag("done", 240)], 250 + Q);
-  assert.deepEqual(s1.map((x) => x.endAt ?? null), [250, 250, null]);
-  assert.equal(stampEnds(s1, [flag("idle", 250)], 250 + Q), null); // looked at again: no change
-  assert.deepEqual(stampEnds(s1, [flag("done", 400)], 400 + Q).map((x) => x.endAt), [250, 250, 400]); // an end once stamped stays
-  assert.equal(stampEnds(o, [], 1e9), null); // no team: nothing
-  assert.equal(stampEnds(o, [flag("idle", 0)], 1e9), null); // (since unknown)
-  // the old o.end (the flagship alone) no longer counts
-  assert.equal(orderDone({ at: 200, end: 250 }, null), false);
-  assert.equal(orderDone({ at: 200, endAt: 250 }, null), true);
-  assert.equal(orderDone(o[0], null), false);
-  assert.equal(orderDone(o[0], 150), true); // a combined report after it
+test("an order is done when it is said of that one, or by hand; one ended before stays so", () => {
+  const o = [{ at: 100, text: "a" }, { at: 200, text: "b" }, { at: 300, text: "c" }];
+  assert.equal(orderDone({ at: 200, end: 250 }), false); // the old o.end (the flagship alone) does not count
+  assert.equal(orderDone({ at: 200, endAt: 250 }), true); assert.equal(orderDone({ at: 200, n: 4, endAt: 250 }), true); assert.equal(orderDone(o[0]), false);
   const m = markOrder(markOrder(o, 300, "done"), 200, "keep");
   assert.deepEqual(m.map((x) => x.mark ?? null), [null, "keep", "done"]);
   assert.equal(markOrder(m, 300, null)[2].mark, undefined); // the mark off
-  assert.equal(orderDone(markOrder([{ at: 200, endAt: 250 }], 200, "open")[0], 300), false); // ended by itself and by a report, opened again by hand
-  const v = orderView(m, null);
+  assert.equal(orderDone(markOrder([{ at: 200, endAt: 250 }], 200, "open")[0]), false); // ended by itself, opened again by hand
+  const v = orderView(m);
   assert.deepEqual([v.open.map((x) => x.at), v.done.map((x) => x.at), v.kept], [[100], [300], 1]);
-  assert.deepEqual(orderProgress(m, []), { got: 2, done: 1, lastAt: null }); // a put-away order is out of the count
+});
+
+test("how a flagship stands, it and its crew together (2026-12-17 #106)", () => {
+  const Q = QUIET_MS, u = (state, since) => ({ state, since }), at = 1000;
+  // t8m that day: its turn over (done), its order given to two that work: working, not done
+  assert.equal(standOf(u("done", 2000), [u("working", 1500), u("working", 1600)], at, 2000 + Q * 5), "working");
+  assert.equal(standOf(u("done", 2000), [u("blocked", 1500)], at, 2000 + Q * 5), "working"); // (its crew's dialog: its own sign elsewhere)
+  // all of them quiet: not stopped till 2 minutes, nor for 2 minutes after a new order
+  assert.equal(standOf(u("done", 2000), [u("idle", 5000)], at, 5000 + Q - 1), "working"); assert.equal(standOf(u("done", 2000), [u("idle", 5000)], at, 5000 + Q), "stopped");
+  assert.equal(standOf(u("idle", 2000), [], 9000, 9000 + Q - 1), "working"); assert.equal(standOf(u("idle", 2000), [], 9000, 9000 + Q), "stopped");
+  assert.equal(standOf(u("blocked", 2000), [u("working", 1)], at, 3000), "decision"); assert.equal(standOf(u("blocked", 2000), [], 0, 3000), "decision");
+  assert.equal(standOf(null, [u("working", 1)], at, 3000), "gone"); assert.equal(standOf(null, [], 0, 3000), null);
+  for (const k of ["done", "idle", "working", "shell"]) assert.equal(standOf(u(k, 2000), [], 0, 2000 + Q * 9), k, "no order open: its own state");
+  assert.equal(standOf(u("idle", 0), [], at, 1e9), "working"); // (since unknown)
+  assert.equal(teamCalm([u("idle", 250), u("done", 240)], 250 + Q - 1), null); assert.deepEqual(["decision", "stopped", "gone", "working", null].map(asksPerson), [true, true, false, false, false]);
+});
+
+test("the orders a report ends: the numbers its result rows begin with, not those still going on; an order's report by its number", () => {
+  const T = (...rows) => "# [통합 보고] 제목\n\n## 지령별 결과\n\n| 지령 | 담당 위성 | 결과 | 상태 |\n|---|---|---|---|\n" + rows.map((r) => `| ${r[0]} | t1 | 결과 (#77 참고) | ${r[1] ?? "완료"} |`).join("\n") + "\n\n## 남은 일\n\n| 번호 | 일 |\n|---|---|\n| #55 | 다음 |\n";
+  assert.deepEqual(reportOrders(T(["#88"], ["#94 분석"])), [88, 94]); assert.deepEqual(reportOrders(T(["#38·#39 전달 실패"], ["지령 #40"], ["#41, #42"])), [38, 39, 40, 41, 42]);
+  assert.deepEqual(reportOrders(T(["#58 (#54 에 이어서)"])), [58]); assert.deepEqual(reportOrders(T(["#5", "진행 중"], ["#6", "미완료"], ["#7", "완료, 확인 필요"])), [7]);
+  assert.deepEqual(reportOrders(T(["#107"], ["#104", "시작 안 함"], ["#105", "대기"], ["#106", "일부 완료"], ["#34 A"], ["#34 B", "진행 중"], ["#26 A"], ["#26 B"])), [107, 26]);
+  for (const [st, done] of [["완료되지 않음", 0], ["완료 못함", 0], ["완료 안 됨", 0], ["50% 완료", 0], ["구현 완료, 배포 대기", 0], ["완료 예정", 0], ["100% 완료", 1], ["완료 전체 시험 통과", 1], ["전달 완료, 작업은 t80 몫", 1], ["완료 (기록만 확인)", 1]]) assert.equal(reportOrders(T(["#7", st])).length, done, st); // (every row of an order says 완료)
+  assert.deepEqual(reportOrders(T(["#19 #18 보충"], ["#12~#15"], ["[기함 지령 #21]"])), [19, 12, 13, 14, 15, 21]);
+  for (const x of ["", null, "# 제목\n본문 #3", T(["화면 정리"])]) assert.deepEqual(reportOrders(x), []);
+  const R = [{ path: "c", nos: [5] }, { path: "b", nos: [3, 4] }, { path: "a", nos: [] }, { path: "z" }];
+  assert.equal(reportOf({ n: 4, reps: ["c"] }, R).path, "b", "its number, not the one it was once filed under"); assert.equal(reportOf({ n: 9, reps: ["a"] }, R).path, "a"); assert.equal(reportOf({ n: 9, reps: ["c"] }, R), null); assert.equal(reportOf({ at: 1 }, R), null);
 });
 
 test("the CARRIER drawer: Enter out of the order, the work space shown first, a dragged drawer kept on screen", () => {
@@ -162,10 +168,17 @@ test("the CARRIER drawer: Enter out of the order, the work space shown first, a 
   assert.deepEqual(clampBox(10, 10, 470, 420, 300, 200), { x: 0, y: 0 }); // bigger than the area: its corner at the top-left
 });
 
+test("who does an order (label mz.plan.<n>): kept with it, also changed later or with the order done; nothing said is nothing kept", () => {
+  const orders = [{ at: 1, text: "old" }, { at: 2, n: 4, text: "a" }, { at: 3, n: 5, text: "b", endAt: 9 }], by = (labels) => [{}, { labels }];
+  const a = ackOrders(orders, by({ "mz.plan.4": "self", "mz.plan.5": " t68,t93 ", "mz.plan.u101112": "self" }), 100); assert.deepEqual(a.map((o) => o.plan ?? null), [null, "self", "t68,t93"]); assert.deepEqual(a.map((o) => o.endAt ?? null), [null, null, 9]);
+  assert.equal(ackOrders(a, by({ "mz.plan.4": "self", "mz.plan.5": "t68,t93" }), 100), null, "once"); assert.equal(ackOrders(a, by({ "mz.plan.4": "" }), 100), null); assert.equal(ackOrders(a, [], 100), null);
+  const b = ackOrders(a, by({ "mz.plan.4": "self,t68", "mz.done.4": "1" }), 100); assert.deepEqual([b[1].plan, b[1].endAt], ["self,t68", 100]);
+});
+
 test("an order its flagship says is done (label mz.done.<n>) ends alone; the hand's mark comes first; orders without a number stay as they were", () => {
   const orders = [{ at: 1, text: "old" }, { at: 2, n: 4, text: "a" }, { at: 3, n: 5, text: "b" }, { at: 4, n: 6, text: "c", mark: "open" }], flag = (...ns) => [{ labels: Object.fromEntries(ns.map((n) => ["mz.done." + n, "1"])) }, {}];
   assert.equal(ackOrders(orders, flag(), 100), null); assert.equal(ackOrders(undefined, flag(4), 100), null); assert.equal(ackOrders(orders, [{ labels: { "mz.done.4": "" , "mz.done.undefined": "1" } }], 100), null);
-  const out = ackOrders(orders, flag(5, 6, 99), 100); assert.deepEqual(out.map((o) => o.endAt ?? null), [null, null, 100, 100]); assert.deepEqual(orderView(out, null).open.map((o) => o.text), ["c", "a", "old"], "c: put back in progress by hand, it stays");
-  assert.equal(ackOrders(out, flag(5, 6), 200), null, "once"); assert.equal(stampEnds(out, [{ state: "idle", since: 50 }], 50 + END_QUIET_MS).filter((o) => o.endAt).length, 4, "the quiet rule as before");
+  const out = ackOrders(orders, flag(5, 6, 99), 100); assert.deepEqual(out.map((o) => o.endAt ?? null), [null, null, 100, 100]); assert.deepEqual(orderView(out).open.map((o) => o.text), ["c", "a", "old"], "c: put back in progress by hand, it stays");
+  assert.equal(ackOrders(out, flag(5, 6), 200), null, "once");
   assert.equal(nextOrderNo({ a: orders, b: [{ at: 9, n: 8 }, { at: 10 }] }), 9, "one count over every work space"); assert.equal(nextOrderNo(null), 1);
 });

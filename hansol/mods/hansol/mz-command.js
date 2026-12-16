@@ -38,7 +38,7 @@ export const bareOrder = (text) => String(text ?? "").replace(/^\s*(\[기함 지
 /** 2026-12-15 the order under its number: "[기함 지령 #12] …" (no number: "[기함 지령] …"). Its flagship says that one is done with a label on its own terminal, DONE_LABEL + the number = 1
  *  (one label an order: a list in one label would have to be kept whole by the flagship, and one lost word loses them all). */
 export const headed = (order, no) => `[기함 지령${no ? ` #${no}` : ""}] ${bareOrder(order)}`;
-export const DONE_LABEL = "mz.done.";
+export const DONE_LABEL = "mz.done.", PLAN_LABEL = "mz.plan."; // (2026-12-16 the plan: who does the order, "self" or crew addresses, by commas)
 export function orderFile(text, folder, ms) {
   const s = String(text ?? "");
   if (!folder || s.length <= LONG_ORDER) return null;
@@ -82,22 +82,22 @@ export async function clearFlag(io, address, waitMs = 30000, stepMs = 1000) {
 }
 
 /** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (a system prompt given at launch, #46; after a /clear mosses.js mzOrderAnew puts it behind this, #54).
- *  home: { space, folder } of the flagship's space, filled by the carrier (the flagship does not guess them). */
+ *  home: { space, folder, crewRole } of the flagship's space, and the crew's role file (crew-role.md: a system prompt of the crew it adds, #106), filled by the carrier (the flagship does not guess them). */
 export function briefing(flag, fleet, order, title, home, no) {
   const crew = (fleet ?? []).filter((a) => a.id !== flag.id);
   return [
     headed(order, no),
     `행성계: ${title ?? ""}`,
-    home?.space ? `증원(최대 ${ADD_CAP}명): hc run --bg --name <영문 소문자 이름> ${home.folder ? `--cwd "${home.folder}" ` : ""}--label herdr.space=${home.space} claude '--allowedTools=Bash(hc:*)' "<첫 지시>" (첫 지시는 이 명령의 마지막 인자로 줌: 시동 중인 승무원에게 hc send 로 보낸 글은 사라질 수 있음)` : "증원: 작업공간 정보가 없어 승무원을 추가하지 마십시오.",
+    home?.space ? `증원(최대 ${ADD_CAP}명): hc run --bg --name <영문 소문자 이름> ${home.folder ? `--cwd "${home.folder}" ` : ""}--label herdr.space=${home.space} claude '--allowedTools=Bash(hc:*)' ${home.crewRole ? `--append-system-prompt-file "${home.crewRole}" ` : ""}"<승무원에게 시킬 일>" (이 명령의 마지막 인자로 줌: 시동 중인 승무원에게 hc send 로 보낸 글은 사라질 수 있음)` : "증원: 작업공간 정보가 없어 승무원을 추가하지 마십시오.",
     "승무원 (주소 · 이름 · 상태 · 하는 일):",
-    ...(crew.length ? crew.map((a) => `- ${a.address} · ${a.name || "-"} · ${a.status || "-"}${a.task ? ` · ${String(a.task).slice(0, 60)}` : ""}`) : [home?.space ? "- 없음: 증원해서 맡기십시오" : "- 없음"]),
+    ...(crew.length ? crew.map((a) => `- ${a.address} · ${a.name || "-"} · ${a.status || "-"}${a.task ? ` · ${String(a.task).slice(0, 60)}` : ""}`) : [home?.space ? "- 없음: 맡길 일이 있으면 증원하십시오" : "- 없음"]),
   ].join("\n");
 }
 
-/** 2026-12-15 (#39) the command that launches a flagship. Its role is a system prompt (it outlives /clear), the edit tools are off, and the first order is claude's last argument: an hc send to a claude
+/** 2026-12-15 (#39) the command that launches a flagship. Its role is a system prompt (it outlives /clear), and the first order is claude's last argument: an hc send to a claude
  *  still starting can be lost. hc without asking. "=": a "--allowedTools X" would take the next word too. first: null = sent once it is ready (over LONG_ORDER).
  *  PowerShell, which the App starts it through, ends a '…' string at a curly single quote as well: those go as plain ones. */
-export const flagArgv = (role, first) => ["claude", "--allowedTools=Bash(hc:*)", "--disallowedTools=Edit,Write,NotebookEdit", "--append-system-prompt-file", role, ...(first == null ? [] : [oneLine(first).replace(/[‘’‚‛]/g, "'")])];
+export const flagArgv = (role, first) => ["claude", "--allowedTools=Bash(hc:*)", "--append-system-prompt-file", role, ...(first == null ? [] : [oneLine(first).replace(/[‘’‚‛]/g, "'")])];
 
 /** Why an hc send did not arrive, or null: its exit code, or an answer saying it did not start. */
 export function sendFailed(r) {
