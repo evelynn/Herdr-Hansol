@@ -1,5 +1,5 @@
 // A short note beside an order to a flagship (2026-12-17, user: whether to do it itself or hand it out is the flagship's to judge).
-// The one thing refused (2026-12-18 #157, user: "내부적 서브 에이전트는 기함이 아니라 승무원만"): a flagship starts no subagent of its own; its crew may.
+// Nothing is refused (2026-12-18, user: "막지는 말고 우선적으로 하라고 하면 됨"): the work goes to the crew first, its own subagents after.
 // The order's number is n of "[기함 지령 #n]", or u + the time for one typed into its terminal. The flagship records who does it, and its end, with labels on its own terminal:
 //   hc label <flagship> mz.plan.<id>=<self or crew addresses, by commas>        mz.done.<id>=1
 // 2026-12-18 (#152, a flagship gave its orders to its own subagents, beside three idle crew): its role and how to add crew are in every new conversation of it, so a /clear or a compaction leaves it ready at once.
@@ -64,13 +64,6 @@ export const register: Register = on => {
     const role = next.origin?.agentId ? null : await roleOf($).catch(() => null)
     return next(role ? { ...e, blocks: [...e.blocks, { name: 'flagshipRole', text: role }] } : e)
   })
-  // (a fork with no tool call is the person's own: /subtask, /btw)
-  on('agent.spawn', async ($, e, next) => {
-    const term = e.fork && !e.tool_use_id ? null : await terminal($)
-    const crew = term && (await crewOf($, term))
-    if (!term || !crew) return next(e)
-    return { deny: '기함은 서브에이전트를 쓰지 않음(사용자 지시 #157). 조사·검토·개발 모두 승무원에게 맡길 것: hc send <주소> "<목적·범위·완료 기준>". 승무원: ' + (crew.slice(0, 8).join(', ') || '없음') + '. 쉬는 승무원이 없으면 증원. ' + (await addCrew($, term)) }
-  })
   on('prompt.submit', async ($, e, next) => {
     const came = PERSON.has(e.origin.kind) ? orderOf(e.text) : []
     const term = came.length ? await terminal($) : null
@@ -98,7 +91,7 @@ export const register: Register = on => {
     // (one typed and never recorded was talk, not work left open)
     const rest = orders.filter(o => !fresh.some(f => f.id === o.id) && (numbered(o) || o.plan))
     const lines = ['[지시 번호 ' + fresh.map(name).join(', ') + '] 담당 기록: ' + fresh.map(o => 'hc label ' + term + ' mz.plan.' + o.id + '=<담당>').join(' · ') + ' (self 또는 승무원 주소, 쉼표로 여럿). 끝나거나 앞 지시에 이어진 말이면 mz.done.<번호>=1.',
-      '오케스트레이션을 활용: 본 작업은 쉬는 승무원에게(없으면 증원) 맡기고 차례를 끝내 다음 지령을 받음. 기함은 서브에이전트를 쓸 수 없음(승무원만 가능). 금방 끝나는 일은 직접. 판단은 스스로.',
+      '오케스트레이션을 활용: 본 작업은 쉬는 승무원에게(없으면 증원) 맡기고 차례를 끝내 다음 지령을 받음. 서브에이전트보다 승무원 우선. 금방 끝나는 일은 직접. 판단은 스스로.',
       '승무원: ' + (crew.slice(0, 8).join(', ') || '없음(필요하면 증원)')]
     if (rest.length) lines.push('끝나지 않은 다른 지시: ' + rest.slice(-5).map(o => name(o) + ' ' + o.text + ' (' + (o.plan || '담당 없음') + ')').join(', '))
     return next({ ...e, context: [...(e.context ?? []), lines.join('\n')] })
