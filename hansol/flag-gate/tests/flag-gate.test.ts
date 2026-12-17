@@ -20,7 +20,7 @@ function flagship($: any, on: any, env: Record<string, string> = {}) {
 test('an order gets a note, the prompt itself stays', async ($, on) => {
   const f = flagship($, on)
   expect(await f.say('[기함 지령 #12] 로그인 오류를 고쳐줘')).toBe('[지시 번호 #12] 담당 기록: hc label t1 mz.plan.12=<담당> (self 또는 승무원 주소, 쉼표로 여럿). 끝나거나 앞 지시에 이어진 말이면 mz.done.<번호>=1.\n'
-    + '오케스트레이션을 활용하되 직접 할지 맡길지는 스스로 판단.\n승무원: t3 idle, t2 working') // the free one first; not the flagship, not another space's
+    + '오케스트레이션을 활용: 본 작업은 쉬는 승무원에게(없으면 증원) 맡기고 차례를 끝내 다음 지령을 받음. 서브에이전트는 승무원이 아님(검수·짧은 조회만). 금방 끝나는 일은 직접. 판단은 스스로.\n승무원: t3 idle, t2 working') // the free one first; not the flagship, not another space's
   expect(f.path.replaceAll('\\', '/')).toBe('C:/Users/me/.config/herdr-app/shared.json')
   expect(f.reads).toBe(0)
 })
@@ -65,6 +65,23 @@ for (const [who, env] of [['a crew', { HC_TERMINAL_ID: 't2' }], ['a session outs
     expect(await f.say('[기함 지령 #12] 고쳐줘')).toBe(null)
     expect(f.reads).toBe(0)
   })
+
+test('a new conversation of a flagship starts with its role and how to add crew', async ($, on) => {
+  mock.env(on, { HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\me' })
+  on('fs.read', (_: any, e: any) => ({ value: e.path.replaceAll('\\', '/').endsWith('/mods/hansol/flagship-role.md') ? '# 기함 역할\n' : JSON.stringify(SHARED) }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ cwd: 'D:\\w', labels: { 'herdr.space': 'sp1' } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('prompt.context', (_: any, e: any) => ({ blocks: e.blocks }))
+  const { blocks } = await $.prompt.context({ blocks: [{ name: 'claudeMd', text: 'x' }] })
+  expect(blocks.map((b: any) => b.name)).toEqual(['claudeMd', 'flagshipRole'])
+  expect(blocks[1]!.text).toContain('# 기함 역할\n- 증원(최대 4명): hc run --bg --name <영문 소문자 이름> --cwd "D:\\w" --label herdr.space=sp1 claude \'--allowedTools=Bash(hc:*)\' --append-system-prompt-file "C:/Users/me/.config/herdr-app/mods/hansol/crew-role.md"')
+})
+
+test('a crew\'s conversation starts without it', async ($, on) => {
+  mock.env(on, { HC_TERMINAL_ID: 't2', USERPROFILE: 'C:/Users/me' })
+  on('fs.read', () => ({ value: JSON.stringify(SHARED) }))
+  on('prompt.context', (_: any, e: any) => ({ blocks: e.blocks }))
+  expect((await $.prompt.context({ blocks: [] })).blocks).toEqual([])
+})
 
 test('trouble: the order goes in without a note', async ($, on) => {
   const f = flagship($, on)
