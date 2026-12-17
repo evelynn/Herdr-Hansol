@@ -15,7 +15,7 @@ test("only done orders: nothing of them, no dots; 지난 지령 shows them, agai
   const w = await drawer({ "app:Alpha": [done(1, "첫 일"), done(2, "둘째 일")] }); try {
     let d = await w.draw(); assert.equal(d.dots(0), 0); assert.deepEqual(d.rows, []); assert.deepEqual(d.about("끝"), []); assert.deepEqual(d.about("지령 없음"), []); assert.ok(d.texts.includes("진행 0") && d.texts.includes("진행 중 0")); assert.deepEqual(d.about("첫 일"), []);
     assert.deepEqual(d.about("지난 지령"), ["지난 지령"], "one small button"); d.press("mz-cv-past"); d = await w.draw();
-    assert.deepEqual(d.rows, ["mz-cv-o-d0", "mz-cv-o-d1"]); assert.ok(d.texts.includes("첫 일") && d.texts.includes("다시 진행") && d.texts.includes("보관") && d.texts.includes("모두 보관")); assert.equal(d.dots(0), 0, "the row above stays as it was");
+    assert.deepEqual(d.rows, ["mz-cv-o-d0", "mz-cv-o-d1"]); assert.ok(d.texts.includes("첫 일") && d.texts.includes("모두 보관") && !d.texts.includes("다시 진행"), "#141: quiet till one is pressed"); d.press("mz-cv-ot-d0"); d = await w.draw(); assert.ok(d.has("mz-cv-reopen-0") && d.has("mz-cv-keep-d0") && !d.has("mz-cv-reopen-1")); d.press("mz-cv-ot-d0"); d = await w.draw(); assert.ok(!d.has("mz-cv-reopen-0")); assert.equal(d.dots(0), 0, "the row above stays as it was");
     d.press("mz-cv-past"); d = await w.draw(); assert.deepEqual(d.rows, []);
   } finally { w.end(); }
 });
@@ -35,7 +35,7 @@ test("지난 지령 unfolded: folded again when the drawer is opened anew, anoth
     (await open()).press("mz-cv-p-1"); assert.deepEqual((await w.draw()).rows, [], "another work space"); (await w.draw()).press("mz-cv-p-0"); assert.deepEqual((await w.draw()).rows, []);
     (await open()).press("mz-cv-dkeep"); let d = await w.draw(); assert.deepEqual([d.rows, d.has("mz-cv-past")], [[], false]); assert.deepEqual(w.SHARED.get("hansol.mzOrders")["app:Alpha"].map((o) => o.mark), ["keep", "keep"], "the record stays");
     w.SHARED.set("hansol.mzOrders", { ...past, "app:Alpha": [...w.SHARED.get("hansol.mzOrders")["app:Alpha"], done(9, "새로 끝난 일")] }); assert.deepEqual((await w.draw()).rows, [], "one done later does not come up by itself");
-    d = await open(); d.press("mz-cv-reopen-0"); d = await w.draw(); assert.deepEqual(d.rows, ["mz-cv-o-o0"], "back in progress");
+    d = await open(); d.press("mz-cv-ot-d0"); d = await w.draw(); d.press("mz-cv-reopen-0"); d = await w.draw(); assert.deepEqual(d.rows, ["mz-cv-o-o0"], "back in progress");
   } finally { w.end(); }
 });
 

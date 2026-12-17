@@ -26,10 +26,10 @@ const OFF = /^(음[성섬]|(음[성섬]|마이크)(꺼|거|끄기|종료)(줘|�
 const KNUM = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9, 십: 10 }, num = (t) => KNUM[t] ?? Number(t);
 const PICK = /^(?:(\d{1,2})(?:번|본|바|버|en)|([일삼사오육칠팔구십]|이(?=번(?:작업|공간|기함|으로|을)*(?:열|선택|이동)))번|(일)본(?=작업|공간|열|선택))(작업공간|작업공|작업|공간|기함)?(으로|에|을)?(열어|열기|선택|이동)?(해|해줘|줘)?(이요|요)?$/;
 const PICK_FREE = /^(?:(\d{1,2})(?:번|본|분|반|벌|범|버|바|en|은|안)?|([일이삼사오육칠팔구십])(?:번|본|분|반|벌|범|버)|([일삼사육칠팔구십])|(하나|첫번|한번)|(둘|두번)|(셋|세번)|(넷|네번)|(다섯번?))(?:째)?(?:이요|요|에|으로|을|작업|공간|기함|열어|열기|선택|이동|해|줘|주세요)*$/; // #134 user: "번호만 맞으면 됨". While none is named yet: whatever is only a number
-// #137 user: the numbers in English (원 · 투 · 쓰리; "2번에" was heard as "이번에"). As the recognizer writes each (measured); the first of a line is what is said and shown to be said.
+// #137 user: the numbers in English (원 · 투 · 쓰리; "2번에" was heard as "이번에"). As the recognizer writes each (measured); the first of a line is what is said (shown: 1 2 3, #141 user; both are taken).
 const EN = ["원 one", "투 two 툴", "쓰리 three 스리 수리 3리 그리 트리 드리", "포 four 보", "파이브 five 바이브 5이브", "식스 six 싱스", "세븐 seven 세분", "에잇 eight 에이트", "나인 nine 9인", "텐 ten"].map((l) => l.split(" "));
 const TAIL = "(?:번|본)?(?:이요|요|에|으로|을|작업|공간|기함|열어|열기|선택|이동|해|줘|주세요)*", EN_ALONE = EN.map((l) => new RegExp(`^(?:${l.join("|")})${TAIL}$`)), EN_SURE = EN.map((l) => new RegExp(`^(?:${l[0]}|${l[1]})번?(?:이요|요)?$`));
-export const numSay = (i) => (EN[i - 1]?.[0] ?? i) + "번", numShow = (i) => EN[i - 1]?.[1].toUpperCase() ?? String(i);
+export const numSay = (i) => (EN[i - 1]?.[0] ?? i) + "번";
 /** The number a whole sentence is, or null. chosen: one is named already, so only a clear one counts. */
 const numberIn = (b, chosen) => { if (/^이번(?:에|을|으로|작업)$|^이번작업을$/.test(b)) return null; const i = (chosen ? EN_SURE : EN_ALONE).findIndex((r) => r.test(b)); if (i >= 0) return i + 1; const p = PICK.exec(b); if (p) return num(p[1] ?? p[2] ?? p[3]); const n = chosen ? null : PICK_FREE.exec(b), z = chosen ? null : /^\D{1,4}(\d{1,2})$/.exec(b); return z ? Number(z[1]) /* "번호 2" heard as "고노2" */ : !n ? null : n[1] ? Number(n[1]) : n[2] || n[3] ? KNUM[n[2] ?? n[3]] : [4, 5, 6, 7, 8].findIndex((k) => n[k]) + 1; };
 const HALF = /(을|를|(?<!보)고|서|까지|다시)[\s.,!?]*$/; // a text that stops in the middle of a sentence: "테스트를" "실행해" goes on with it

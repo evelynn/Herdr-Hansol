@@ -28,7 +28,7 @@ test("a sentence -> what to do: the call, a number, the text, 실행", async () 
 });
 
 test("the numbers in English, as the recognizer writes them", async () => {
-  const { heard, numSay, numShow } = await voiceModule(), h = (text, chosen, wake) => acts(heard({ text, wake }, chosen)); assert.deepEqual([numSay(2), numShow(3), numSay(11)], ["투번", "THREE", "11번"]);
+  const { heard, numSay } = await voiceModule(), h = (text, chosen, wake) => acts(heard({ text, wake }, chosen)); assert.deepEqual([numSay(2), numSay(11)], ["투번", "11번"]); for (const [i, ts] of [[1, ["1번", "일번", "원번"]], [2, ["2번", "이번", "투번", "two번"]], [3, ["3번", "삼번", "쓰리번"]]]) for (const t of ts) assert.deepEqual(h("버튼을 고쳐줘 " + t + " 실행"), ["add:버튼을 고쳐줘", "pick:" + i, "send"], "#141 user: both 1 2 3 and English: " + t);
   for (const [i, ts] of [[1, ["one", "원", "원본", "원번"]], [2, ["2", "투", "Two.", "두 번", "넘버2", "투번이요", "고노2", "권호2."]], [3, ["3리", "수리", "그리", "쓰리", "3리번", "3번"]], [4, ["4", "보", "포번"]], [5, ["5이브", "바이브"]], [6, ["싱스"]], [7, ["세 분", "7 분", "세븐"]], [9, ["9인"]], [10, ["텐"]]]) for (const t of ts) assert.deepEqual(h(t), ["pick:" + i], t);
   assert.deepEqual(h("2", false, true), ["open", "pick:2"], "모세스 투"); // #139 user: the order first, then the number, then 실행
   for (const [t, i] of [["투번 실행", 2], ["두 번 실행", 2], ["2번 실행", 2], ["투실랭", 2], ["3리번 실행해", 3], ["고노2 실행", 2], ["원번 시행", 1]]) for (const c of [false, true]) assert.deepEqual(h(t, c), ["pick:" + i, "send"], t);
@@ -93,8 +93,8 @@ test("모세스 → 2번 → the text → 실행: an order to that work space's 
 
 test("MAIN and the band show it: a button when off; the state, the numbers and the words to say when on; the reason when it failed", async () => {
   const w = await world(); try { w.SHARED.set("hansol.mzCarrier", { sys: "app:Alpha" }); w.SHARED.set("hansol.mzScreen", "carrier"); const draw = async () => { w.LOG.on = []; await w.run(0.5); const e = w.LOG.on; w.LOG.on = null; return e; }, text = (e) => e.flatMap((r) => r.text).join("\n");
-    let e = await draw(); assert.ok(e.find((r) => r.id === "mz-cv-mic").click); assert.match(text(e), /음성 켜기/); assert.ok(!e.some((r) => r.id === "mz-cv-no-0"));
-    w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait" }); e = await draw(); assert.match(text(e), /"모세스" 대기/); assert.deepEqual([0, 1].map((i) => e.find((r) => r.id === `mz-cv-no-${i}`).text[0]), ["ONE", "TWO"]);
+    let e = await draw(); assert.ok(e.find((r) => r.id === "mz-cv-mic").click); assert.match(text(e), /음성 켜기/); const nums = () => [0, 1].map((i) => e.find((r) => r.id === `mz-cv-no-${i}`).text[0]); assert.deepEqual(nums(), ["1", "2"], "#141 user: shown as 1 2 3");
+    w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait" }); e = await draw(); assert.match(text(e), /"모세스" 대기/); assert.deepEqual(nums(), ["1", "2"]);
     w.SHARED.set("hansol.mzVoice", { on: true, mode: "listen" }); assert.match(text(await draw()), /듣는 중[\s\S]*실행/); w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait", miss: "무세" }); assert.match(text(await draw()), /들은 말: 무세/); w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait", quiet: true }); assert.match(text(await draw()), /들린 소리 없음/); w.SHARED.set("hansol.mzVoice", { on: false, err: "마이크 없음" }); assert.match(text(await draw()), /마이크 없음/);
     const x = { members: () => [], states: [], caret: () => "", sw: null, win: null }; w.LOG.on = []; w.part.mzBand(w.list, x); assert.ok(w.LOG.on.find((r) => r.id === "mz-voice").click); w.LOG.on = null; assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
