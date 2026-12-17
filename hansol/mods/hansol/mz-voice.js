@@ -21,7 +21,7 @@ const ON = "k,k,n,t,t,l,m,p,p,s,s,,s,s,s,k,t,p,h".split(","), VO = "aeaeoeoeuaee
 const sound = (t) => [...bare(t).replace(/\d/g, (d) => DIGIT[d]).replace(/ing/g, "잉")].map((c) => { const n = c.charCodeAt(0) - 0xac00; return n < 0 || n > 11171 ? c : ON[Math.floor(n / 588)] + VO[Math.floor(n / 28) % 21] + CO[n % 28]; }).join("");
 const far = (a, b) => { let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const was = row; row = [i]; for (let j = 1; j <= b.length; j++) row[j] = Math.min(was[j] + 1, row[j - 1] + 1, was[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); } return row[b.length] / Math.max(a.length, b.length, 1); };
 const ELSE = ["실패", "실제", "실수", "시험", "신청", "설명", "수행", "설정", "일정", "취소", "실험", "현황"].map(sound), SENDS = ["실행", "실행해", "실행해줘", "실행하자"].map(sound), nearest = (s, ws) => Math.min(...ws.map((w) => far(s, w)));
-const likeSend = (t) => { const b = bare(t), s = sound(t); if (b.length < 2 || b.length > 7) return false; const d = nearest(s, SENDS); return d < 0.35 && d < nearest(s, ELSE); };
+const likeSend = (t) => { const b = bare(t), s = sound(t); if (b.length < 2 || b.length > 7 || /[면고는은를을서]$/.test(b)) return false; const d = nearest(s, SENDS); return d < 0.35 && d < nearest(s, ELSE); };
 const OFF = /^(음[성섬]|(음[성섬]|마이크)(꺼|거|끄기|종료)(줘|죠|해|력)?)$/; // 음성 꺼 (heard as 음성, 음섬 거, 마이크거죠)
 const KNUM = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9, 십: 10 }, num = (t) => KNUM[t] ?? Number(t);
 const PICK = /^(?:(\d{1,2})(?:번|본|바|버|en)|([일삼사오육칠팔구십]|이(?=번(?:작업|공간|기함|으로|을)*(?:열|선택|이동)))번|(일)본(?=작업|공간|열|선택))(작업공간|작업공|작업|공간|기함)?(으로|에|을)?(열어|열기|선택|이동)?(해|해줘|줘)?(이요|요)?$/;
@@ -30,12 +30,18 @@ const PICK_FREE = /^(?:(\d{1,2})(?:번|본|분|반|벌|범|버|바|en|은|안)?|
 const EN = ["원 one", "투 two 툴", "쓰리 three 스리 수리 3리 그리 트리 드리", "포 four 보", "파이브 five 바이브 5이브", "식스 six 싱스", "세븐 seven 세분", "에잇 eight 에이트", "나인 nine 9인", "텐 ten"].map((l) => l.split(" "));
 const TAIL = "(?:번|본)?(?:이요|요|에|으로|을|작업|공간|기함|열어|열기|선택|이동|해|줘|주세요)*", EN_ALONE = EN.map((l) => new RegExp(`^(?:${l.join("|")})${TAIL}$`)), EN_SURE = EN.map((l) => new RegExp(`^(?:${l[0]}|${l[1]})번?(?:이요|요)?$`));
 export const numSay = (i) => (EN[i - 1]?.[0] ?? i) + "번", numShow = (i) => EN[i - 1]?.[1].toUpperCase() ?? String(i);
-const COUNT = "(?!\\s*(?:번|페이지|개|건|분|초|시|일|월|년|차|단계|줄|칸|명|회|행|열|장|가지|층|주|대|배|단위|퍼센트|%))", EN_AND = new RegExp(`^\\s*(?:(\\d{1,2})(?=\\s)|(${EN.map((l) => l[0] + "|" + l[1]).join("|")}|스리|스릴)번?)(?=[\\s,.])[\\s,.]*${COUNT}(.+)$`, "is");
 /** The number a whole sentence is, or null. chosen: one is named already, so only a clear one counts. */
-const numberIn = (b, chosen) => { const i = (chosen ? EN_SURE : EN_ALONE).findIndex((r) => r.test(b)); if (i >= 0) return i + 1; const p = PICK.exec(b); if (p) return num(p[1] ?? p[2] ?? p[3]); const n = chosen ? null : PICK_FREE.exec(b), z = chosen ? null : /^\D{1,4}(\d{1,2})$/.exec(b); return z ? Number(z[1]) /* "번호 2" heard as "고노2" */ : !n ? null : n[1] ? Number(n[1]) : n[2] || n[3] ? KNUM[n[2] ?? n[3]] : [4, 5, 6, 7, 8].findIndex((k) => n[k]) + 1; };
-const HALF = /(을|를|고|서|까지|다시)[\s.,!?]*$/; // a text that stops in the middle of a sentence: "테스트를" "실행해" goes on with it
-const PICK_AND = /^\s*(\d{1,2}|[일삼사오육칠팔구십])\s*번(?!째)[\s,.]+(.+)$/s; // ("이번 주 배포…" is no number: 이 only alone)
+const numberIn = (b, chosen) => { if (/^이번(?:에|을|으로|작업)$|^이번작업을$/.test(b)) return null; const i = (chosen ? EN_SURE : EN_ALONE).findIndex((r) => r.test(b)); if (i >= 0) return i + 1; const p = PICK.exec(b); if (p) return num(p[1] ?? p[2] ?? p[3]); const n = chosen ? null : PICK_FREE.exec(b), z = chosen ? null : /^\D{1,4}(\d{1,2})$/.exec(b); return z ? Number(z[1]) /* "번호 2" heard as "고노2" */ : !n ? null : n[1] ? Number(n[1]) : n[2] || n[3] ? KNUM[n[2] ?? n[3]] : [4, 5, 6, 7, 8].findIndex((k) => n[k]) + 1; };
+const HALF = /(을|를|(?<!보)고|서|까지|다시)[\s.,!?]*$/; // a text that stops in the middle of a sentence: "테스트를" "실행해" goes on with it
 const THEN_SEND = /^(.*(?:줘|세요|[.!?]))\s*([^.!?]+)[\s.!]*$/s;
+// 2026-12-17 (#139 user): the whole order first, then the number, then 실행. A number at the head of a text is the text's own ("2번 항목을 고쳐줘").
+const isSend = (b) => ACT.get(b) === "send" || likeSend(b), ENDED = /(줘|세요|것|도록|자|해|다|요|까|[.!?])\s*$/;
+/** "투번 실행" (b, bare) -> 2, or null. Not "한번 실행해줘". */
+const numberSend = (b) => { for (let k = Math.min(4, b.length - 2); k > 0; k--) { const p = b.slice(0, k), i = p === "한번" || !isSend(b.slice(k)) ? null : numberIn(p, false); if (i != null) return i; } return null; };
+/** "… 고쳐줘 투번 실행", "… 고쳐줘 투번" -> { body, i, send } or null. "테스트를 두 번 실행" is text. */
+const tailNumber = (text) => { const ws = text.split(" "); for (let k = 1; k <= 4 && k < ws.length; k++) { const body = ws.slice(0, -k).join(" "), b = bare(ws.slice(-k).join("")), i = numberSend(b);
+  if (i != null) return (/^[두세네]번/.test(b) ? ENDED.test(body) : !HALF.test(body)) ? { body, i, send: true } : null;
+  if (/번$/.test(b) && b !== "한번" && b !== "이번" && ENDED.test(body) && numberIn(b, false) != null) return { body, i: numberIn(b, false), send: false }; } return null; };
 
 /** One sentence -> what to do, in order: [{ act: open | pick | add | send | clear | status | rest | off, i, text }].
  *  e: { wake: it began with "모세스" (text: the rest of it), text }; chosen: a work space has been named since it was called, or since the last order; was: the text so far. */
@@ -44,12 +50,12 @@ export function heard(e, chosen = false, was = "") {
   return e?.wake ? [{ act: "open", more: more.length > 0 }, ...more] : more;
 }
 function meaning(text, b, chosen, was) {
-  const act = ACT.get(b) ?? (likeSend(text) ? "send" : null), n = numberIn(b, chosen); if (act && !(act === "send" && /[해줘자]$/.test(b) && HALF.test(was))) return [{ act }];
+  const goesOn = /[해줘자]$/.test(b) && HALF.test(was), both = goesOn ? null : numberSend(b); if (both != null) return [{ act: "pick", i: both }, { act: "send" }];
+  const act = ACT.get(b) ?? (likeSend(text) ? "send" : null), n = numberIn(b, chosen); if (act && !(act === "send" && goesOn)) return [{ act }];
   if (n != null) return [{ act: "pick", i: n }];
   if (OFF.test(b)) return [{ act: "off" }];
-  const en = chosen ? null : EN_AND.exec(text); if (en) return [{ act: "pick", i: en[1] ? Number(en[1]) : EN.findIndex((l) => l.includes(en[2].toLowerCase()) || (l[0] === "쓰리" && en[2] === "스릴")) + 1 }, ...heard({ text: en[3] }, true)];
-  const q = chosen ? null : PICK_AND.exec(text); if (q) return [{ act: "pick", i: num(q[1]) }, ...heard({ text: q[2] }, true)];
-  const s = THEN_SEND.exec(text), body = s && (ACT.get(bare(s[2])) === "send" || likeSend(s[2])) ? s[1].trim() : ""; if (bare(body)) return [{ act: "add", text: body }, { act: "send" }];
+  const t = tailNumber(text); if (t) return [{ act: "add", text: t.body }, { act: "pick", i: t.i }, ...(t.send ? [{ act: "send" }] : [])];
+  const s = THEN_SEND.exec(text), body = s && isSend(bare(s[2])) ? s[1].trim() : ""; if (bare(body)) return [{ act: "add", text: body }, { act: "send" }];
   return [{ act: "add", text }];
 }
 
