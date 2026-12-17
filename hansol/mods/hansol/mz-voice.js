@@ -1,7 +1,7 @@
 // hansol MOSSES (2026-12-17, 기함 지령 #129): orders by voice. py/voice.py is the ears and the mouth (its own process: microphone, SenseVoice, Windows' Korean voice, all on this PC);
 // here is what a sentence means and the link to it. Two files in data/hansol-voice: ctl.json (ours: on, what to say) and state.json (its: the mode, what it heard).
 // It hears only while ctl.json says on and is fresh (15 s): the App closed or loaded again lets the microphone go.
-// Shared "hansol.mzVoice" { want: a press on the button (its time), on, mode: start | wait | listen, speaking, err, mic: its name, quiet: no sound has come from it, miss: a short sentence not taken for the call }: what every copy of the mod draws.
+// Shared "hansol.mzVoice" { want: a press on the button (its time), on, mode: start | load (it hears already, the models are being read) | wait | listen, speaking, err, mic: its name, quiet: no sound has come from it, miss: a short sentence not taken for the call }: what every copy of the mod draws.
 // Pure: heard, statusText, plainTalk. Test: tests/mz_voice.test.mjs. Design: docs/mosses-voice.md.
 import { appHome, exec, readTextFile, setShared, shared, writeTextFile } from "herdr";
 
@@ -109,7 +109,7 @@ export async function voiceLook(python, script) {
     let st = null; try { st = JSON.parse(await readTextFile(dir() + "/state.json") ?? "null"); } catch {} // (half a file: the next look)
     if (st?.token !== LINK.token) { if (now - LINK.at > START_MS) await voiceOff("음성 프로그램이 응답하지 않음"); return null; }
     if ((st.error && !st.ready) || now - st.at > STALE_MS) { await voiceOff(st.error ? `음성 오류: ${String(st.error).slice(0, 80)}` : "음성 프로그램이 멈춤"); return null; }
-    show({ mic: st.mic ?? null, quiet: !!st.quiet, miss: st.miss ?? null, mode: st.ready ? st.mode : "start", speaking: !!st.speaking, err: st.error ? "소리 내기 실패(듣기는 계속)" : null }); // (only its mouth failed: it goes on hearing)
+    show({ mic: st.mic ?? null, quiet: !!st.quiet, miss: st.miss ?? null, mode: st.ready ? st.mode : "load", speaking: !!st.speaking, err: st.error ? "소리 내기 실패(듣기는 계속)" : null }); // (only its mouth failed: it goes on hearing)
     const events = (st.events ?? []).filter((e) => e.n > LINK.seen); if (events.length) LINK.seen = events.at(-1).n;
     return { events, started: false, hearing: !!st.hearing };
   } catch (e) { if (Date.now() - LINK.beat > STALE_MS) await voiceOff(`음성 연결이 끊김: ${String(e?.message ?? e).slice(0, 60)}`); return null; }

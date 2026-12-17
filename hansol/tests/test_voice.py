@@ -24,10 +24,14 @@ spec.loader.exec_module(mod)
 
 class Detect:
     """Blocks of the tests: None (silence), '~' (speech goes on), any other text (a piece ended with it)."""
-    resets = 0
+    resets = backs = 0
 
-    def __call__(self, block):
+    def __call__(self, block, rest):
+        self.rest = rest
         return block == '~', [block] if block not in (None, '~') else []
+
+    def back(self):
+        self.backs += 1
 
     def reset(self):
         self.resets += 1
@@ -69,13 +73,58 @@ class VoiceTest(unittest.TestCase):
         self.on()
         self.assertEqual(self.hear('~', '비밀 이야기를 하는 중', '모든 작업 멈춰', '실행'), [])
         self.assertNotIn('비밀', json.dumps(self.files, ensure_ascii=False))
-        self.assertEqual(self.hear('모세스 현황'), [(True, '현황')])
+        self.assertEqual(self.hear('모세스 현황', '모세스 현황'), [(True, '현황')])   # (at the short rest, then at the longer one)
         self.assertEqual(self.files[-1]['mode'], 'listen')
         self.assertEqual(self.hear('1번', '그', '', '모 세스'), [(True, '현황'), (False, '1번'), (True, '')])
         self.assertEqual([e['n'] for e in self.files[-1]['events']], [1, 2, 3])
 
+    def test_the_call_answers_at_a_short_rest_an_order_waits_for_a_longer_one(self):
+        self.on()
+        self.hear('~')
+        self.assertEqual(self.v.detect.rest, mod.CALL_REST)
+        self.hear('모세스', '~')
+        self.assertEqual(self.v.detect.rest, mod.REST)
+
+    def test_an_order_said_with_the_call_is_heard_to_its_end(self):
+        self.on()
+        self.assertEqual(self.hear('모세스 취소', '~'), [])       # more may come: "취소" alone would clear the order box
+        self.assertEqual((self.v.detect.backs, self.v.detect.rest), (1, mod.REST))
+        self.assertEqual(self.hear('모세스 취소 버튼을 고쳐줘'), [(True, '취소 버튼을 고쳐줘')])
+        self.v.state['mode'] = 'wait'
+        self.assertEqual(self.hear('모세스 현황', '무슨 현황 알려줘')[1:], [(True, '무슨 현황 알려줘')])   # (the whole read another way)
+        self.v.state['mode'] = 'wait'
+        self.hear('모세스')
+        self.assertEqual(self.v.detect.backs, 2)
+
+    def test_a_call_not_clear_is_tried_again_in_other_ways(self):
+        self.v.again, tried = lambda piece: (tried.append(piece), ['모있지', '모세스', '없는 말'])[1], []
+        self.on()
+        self.assertEqual(self.hear('커피', '안녕하세요'), [])
+        self.assertEqual(tried, [])                     # nothing like it
+        self.assertEqual(self.hear('포시지'), [(True, '')])
+        self.hear('포시지')                              # called already: what is said is the order
+        self.assertEqual((tried, self.v.state['events'][-1]['text']), (['포시지'], '포시지'))
+
+    def test_the_chime_answers_the_call_alone_and_it_goes_on_hearing(self):
+        self.v.chime = lambda: self.spoken.append('♪')
+        self.on()
+        self.hear('커피', '모세스', '테스트를 돌려줘')
+        self.assertEqual((self.spoken, self.files[-1]['speaking'], self.v.state['events'][-1]['text']), (['♪'], False, '테스트를 돌려줘'))
+
+    def test_words_before_the_call(self):
+        for text, rest in {'어 모세스': '', '저기 모세스': '', '처음 모세스 현황': '현황', '음모세스': '', '잠깐 만 모세스.': '', '그 모시스': '', '모세스 모세스': '', '모세스, 모세스야 현황': '현황'}.items():
+            self.assertEqual(mod.wake_rest(text, True), rest, text)
+        for text in ['저기 모세 스타일', '모세 스토리는', '모세 스마트폰 샀다고', '그거 모시 스카프예요', '이 프로그램의 이름은 모세스', '저 모레야', '너 무시야', '아무 제스처도 없었어', '이모 새 스웨터 예쁘다', '이모 세 스푼 넣어 줘', '고모 새 스피커 샀어', '너무 세 스트레스야', '그 메시지', '아 못 했어']:
+            self.assertIsNone(mod.wake_rest(text, True), text)
+        self.assertIsNone(mod.wake_rest('그 모세스 화면을 고쳐줘'))   # an order being said
+
+    def test_the_last_10_not_taken_are_kept_while_on(self):
+        self.on()
+        self.hear('그', '아주 긴 다른 이야기', *[f'커피{i}' for i in range(12)])
+        self.assertEqual([m['text'] for m in self.files[-1]['misses']], [f'커피{i}' for i in range(2, 12)])
+
     def test_wake_word(self):
-        for text, rest in {'모세스': '', '모 세 스': '', '모세습 실행': '실행', '모제스, 취소': '취소', '모세쓰실행해': '실행해', '모세스야 1번': '1번', '모세스야싫은해': '싫은해', '모세수야': '', '모시스 현황': '현황', '모세스 야간 작업': '야간 작업',
+        for text, rest in {'모세스': '', '모 세 스': '', '모세습 실행': '실행', '모제스, 취소': '취소', '모세쓰실행해': '실행해', '모세스야 1번': '1번', '모세스야싫은해': '싫은해', '모세스 타일 바꿔줘': '타일 바꿔줘', '모세수야': '', '모시스 현황': '현황', '모세스 야간 작업': '야간 작업',
                            '모세지': '', '모시지': '', '모티즈': '', '모티야': '', '모테스.': '', '뭐 시스': ''}.items():   # (said alone: anything near it)
             self.assertEqual(mod.wake_rest(text), rest, text)
         for text in ['모든 작업 멈춰', '모세관 현상', '모세 혈관', '모세가 바다를', '모습 이 이상해', '모시 시스템', '모 시스템 켜', '모서리', '모스크바 날씨', '모스부호', '모세포 세개', '보세요', '못 했어요', '1번 모세스', '메시지', '', '모레야', '보시지', '모시기', '모집', '모델', '못 써', '뭐야', '버스', '마우스', '테스트', '그', '네', '모시지 않아요 오늘은']:
@@ -201,6 +250,17 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(len(self.files), n)
         self.hear(None, ms=100)
         self.assertEqual(len(self.files), n + 1)
+
+
+class ChimeTest(unittest.TestCase):
+    def test_it_sounds_once_when_called_and_is_silent_otherwise(self):
+        with mock.patch.dict(sys.modules, sounddevice=mock.Mock()):
+            chime = mod.Chime()
+        block = lambda: (b := bytearray(1000), chime.play(memoryview(b)))[0]
+        self.assertFalse(any(block()))
+        chime()
+        sound = b''.join(block() for _ in range(20))
+        self.assertEqual((sound[:13200], any(sound[13200:])), (chime.sound, False))
 
 
 class PickTest(unittest.TestCase):
@@ -329,11 +389,12 @@ class WholeTest(unittest.TestCase):
                 subprocess.run(['cmd', '/c', 'mklink', '/J', str(d / name), str(real / name)], check=True, capture_output=True, creationflags=mod.NO_WINDOW)
             proc = None
             try:
-                files = say_wav(['모든 작업 멈춰', '모세스 현황', '오류 고쳐줘', '실행', '취소', '이번'], Path(tmp))
-                order, go = samples(files[2]), samples(files[3])
-                with wave.open(str(files[2]), 'wb') as w:   # the order, 0.6 s, "실행"
-                    w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
-                    w.writeframes((order + array.array('h', [0] * 9600) + go).tobytes())
+                files = say_wav(['모든 작업 멈춰', '모세스 취소', '오류 고쳐줘', '실행', '취소', '이번', '버튼을 고쳐줘'], Path(tmp))
+                for one, rest, two in ((1, 4800, 6), (2, 9600, 3)):   # the call with an order, 0.3 s in it; the order, 0.6 s, "실행"
+                    both = samples(files[one]) + array.array('h', [0] * rest) + samples(files[two])
+                    with wave.open(str(files[one]), 'wb') as w:
+                        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+                        w.writeframes(both.tobytes())
                 say = []
 
                 def ctl(**more):
@@ -344,7 +405,7 @@ class WholeTest(unittest.TestCase):
                         time.sleep(0.01)
                 ctl()
                 proc = subprocess.Popen([str(d / 'env/Scripts/python.exe'), str(path), 'run', 'T', '--mute', '--wav', *(str(files[i]) for i in (0, 1, 2, 4, 5))], env={**os.environ, 'HERDR_APP_HOME': tmp}, creationflags=mod.NO_WINDOW)
-                events, spoke, until = [], False, time.time() + 60
+                events, spoke, before, until = [], False, False, time.time() + 60
                 while time.time() < until and len(events) < 5 and proc.poll() is None:
                     time.sleep(0.1)
                     ctl()
@@ -352,9 +413,12 @@ class WholeTest(unittest.TestCase):
                         state = json.loads((d / 'state.json').read_text(encoding='utf-8'))
                         events, spoke = state['events'], spoke or state['speaking']
                         self.assertIsNone(state['error'])
+                        before = before or not state['ready']
+                self.assertTrue(before)   # (it hears before the models are ready; the first wav, then the call, were said meanwhile)
                 heard = [(e['wake'], e['text'].replace(' ', '')) for e in events]
                 self.assertEqual([w for w, _ in heard], [True, False, False, False, False], heard)
-                self.assertTrue(heard[1][1].startswith('오류고쳐'), heard)
+                self.assertRegex(heard[0][1], '취소.*고쳐')      # (not "취소" by itself)
+                self.assertTrue(heard[1][1].startswith('오류고'), heard)
                 self.assertEqual((state['mic'], state['quiet']), ('wav', False))
                 self.assertEqual([t for _, t in heard[2:]], ['실행', '취소', '2번'])
                 say.append({'n': 1, 'text': '알겠습니다'})
@@ -368,6 +432,7 @@ class WholeTest(unittest.TestCase):
                 ctl(on=False)
                 self.assertEqual(proc.wait(5), 0)
                 self.assertEqual(json.loads((d / 'state.json').read_text(encoding='utf-8'))['events'], [])
+                self.assertEqual(json.loads((d / 'state.json').read_text(encoding='utf-8'))['misses'], [])
                 self.assertEqual(sorted(f.name for f in d.iterdir()), ['ctl.json', 'env', 'model', 'state.json'])
             finally:
                 if proc and proc.poll() is None:

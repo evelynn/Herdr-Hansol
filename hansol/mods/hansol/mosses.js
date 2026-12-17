@@ -49,7 +49,7 @@ const reportMd = (id, text) => TextView.markdown(id, text).selectable(true).raw_
 const stop = (_e, c2) => c2.stop_propagation(), dayTime = (t) => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? hms(t).slice(0, 5) : `${d.getMonth() + 1}/${d.getDate()} ${hms(t).slice(0, 5)}`; };
 const chipBtn = (id, label, colour, tip, fn) => div().id(id).flex_none().px(6).h(20).flex().items_center().rounded(3).border(1).border_color(colour + "66").cursor_pointer().hover((e) => e.border_color(colour)).tooltip(tipText(tip))
   .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); fn(c2); c2.notify(); }).child(cap(label, colour));
-const VOICE_WORD = { start: "켜는 중", wait: "\"모세스\" 대기", listen: "듣는 중" }; // mz-voice.js: what the microphone is doing
+const VOICE_WORD = { start: "켜는 중", load: "듣기 시작", wait: "\"모세스\" 대기", listen: "듣는 중" }; // mz-voice.js: what the microphone is doing
 const toggleCarrier = (sys) => { if (carrierOn() && (!sys || shared("hansol.mzCarrier")?.sys === sys)) closeCarrier(); else openCarrier(sys); }; // (C: the drawer opens and closes from the same places)
 const crewToggle = (key, id) => { const all = { ...(shared("hansol.mzCrewOff") ?? {}) }, off = new Set(all[key] ?? []); if (off.has(id)) off.delete(id); else off.add(id); all[key] = [...off]; setShared("hansol.mzCrewOff", all); };
 // The flagship's badge (panels, the plate by its ship): a crown and 기함, dark on magenta
@@ -831,7 +831,7 @@ export class MossesPart {
     const chosen = () => v.picked || (sysNow() != null && sysNow() !== v.sys0); // (by its number, or by a press on its row since it was called)
     const show = () => { if (shared("hansol.view") === "board") { setShared("hansol.view.at", Date.now()); setShared("hansol.view", "office"); } if (!carrierOn()) openMain(); };
     for (const e of got.events) for (const a of heard(e, !e.wake && chosen(), box())) { v.heardAt = now;
-      if (a.act === "open") { show(); v.picked = false; v.sys0 = sysNow(); v.draft = box(); if (!a.more) voiceSay("네"); }
+      if (a.act === "open") { show(); v.picked = false; v.sys0 = sysNow(); v.draft = box(); } // (the answer is voice.py's chime: "네" said aloud kept it from hearing the order)
       if (a.act === "pick") { const s = systems[a.i - 1]; if (s) { show(); openCarrier(s.key); v.picked = true; voiceSay(`${numSay(a.i)} ${s.title}`); } else voiceSay(`${numSay(a.i)}은 없습니다. ${numSay(systems.length)}까지 있습니다.`); }
       if (a.act === "add") { show(); const was = box(); this.mzOrderIn?.set_value(was ? `${was} ${a.text}` : a.text); }
       if (a.act === "clear") { const was = box(); this.mzOrderIn?.set_value(""); v.draft = ""; voiceSay(was ? "지웠습니다." : "지울 내용이 없습니다."); }
@@ -1191,7 +1191,7 @@ export class MossesPart {
 
     const typed = (() => { try { return String(this.mzOrderIn?.value() ?? ""); } catch { return ""; } })();
     const voiceRow = !vo.on && !vo.err ? null : h_flex().id("mz-cv-voice").flex_none().min_h(22).flex_wrap().gap(8).items_center()
-      .children(vo.on ? [status(vo.speaking ? "말하는 중" : VOICE_WORD[vo.mode] ?? "켜는 중", vo.mode === "listen" && !vo.speaking ? NEON : SOFT), note(vo.err ?? (vo.quiet ? "아직 들린 소리 없음" : vo.miss ? `들은 말: ${vo.miss}` : vo.mode === "start" ? "준비 중" : vo.mode === "wait" ? "\"모세스\"라고 부르면 시작" : "지령 → 번호 → \"실행\" · 취소 · 현황 · 그만"), vo.err ? ROSE : SOFT).id("mz-cv-heard").max_w(W - 60).truncate().tooltip(tipText("쓰는 마이크", vo.mic ?? "확인 중"))] : [note(vo.err, ROSE)]);
+      .children(vo.on ? [status(vo.speaking ? "말하는 중" : VOICE_WORD[vo.mode] ?? "켜는 중", vo.mode === "listen" && !vo.speaking ? NEON : SOFT), note(vo.err ?? (vo.quiet ? "아직 들린 소리 없음" : vo.miss ? `들은 말: ${vo.miss}` : vo.mode === "start" ? "준비 중" : vo.mode === "load" ? "준비 중. 지금 불러도 곧 반응" : vo.mode === "wait" ? "\"모세스\"라고 부르면 시작" : "지령 → 번호 → \"실행\" · 취소 · 현황 · 그만"), vo.err ? ROSE : SOFT).id("mz-cv-heard").max_w(W - 60).truncate().tooltip(tipText("쓰는 마이크", vo.mic ?? "확인 중"))] : [note(vo.err, ROSE)]);
     const suffix = flag || starting ? " 기함에 지령 · Enter" : " 기함 출격 · Enter", target = String(cur.title);
     const room = W - 90 - textW(suffix, 12.5);
     const short = textW(target, 12.5) <= room ? target : [...target].slice(0, Math.max(0, Math.floor(room / 12.5) - 1)).join("") + "…";

@@ -6,12 +6,13 @@ usage: voice.py setup                                  its own Python (env) and 
 
 In D = <the App's folder>/data/hansol-voice:
  ctl.json    MOSSES writes: {token, at, on, wait, say: [{n, text}]}. Another token, on = false, or nothing new for 15 s: the microphone is let go and this ends
- state.json  this writes: {token, at, ready, mode: "wait" | "listen", speaking, hearing, error, mic, quiet, miss, events: [{n, at, wake, text}]}. speaking: it hears nothing now (its own voice and a moment after);
-             mic: the one in use (null: none has given a sound yet), quiet: that for 3 s; miss: a short sentence (6 letters) not taken for the call, for 10 s
+ state.json  this writes: {token, at, ready, mode: "wait" | "listen", speaking, hearing, error, mic, quiet, miss, misses: [{at, text}], events: [{n, at, wake, text}]}. There before ready: the microphone is open, and what is said is heard once ready. speaking: it hears nothing now (its own voice and a moment after);
+             mic: the one in use (null: none has given a sound yet), quiet: that for 3 s; miss: a short sentence (6 letters) not taken for the call, for 10 s; misses: the last 10 of them, till it ends
 """
 import ctypes
 import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -97,9 +98,9 @@ def start(token):
 
 # ---- what was heard
 
-# "모세스" as the recognizer writes it (measured with Heami, also in noise), spaces anywhere in it, "야" after it. Not "모든", "모습", "모세관", "뭐 시스템".
-# shortcut: "모세 스타일" is taken for it, as "모세스 타일" reads the same; a wake model of its own when that happens in use.
-WAKE = re.compile(r'\s*(?:[모못]\s*[세제셰쉐새재쎄]\s*[스쓰습즈슨]|보\s*세\s*[스쓰]|모\s*[시티스]\s*스(?!\s*템)|모\s*세\s*수(?=\s*야))(?:야|\s+야(?![가-힣]))?[\s,.!?]*')
+# "모세스" as the recognizer writes it (measured with Heami, also in noise), spaces anywhere in it, "야" after it. Not "모든", "모습", "모세관", "뭐 시스템", "모세 스타일".
+WAKE = re.compile(r'\s*(?:[모못]\s*[세제셰쉐새재쎄](?!\s+스[타토마카])\s*[스쓰습즈슨]|보\s*세\s*[스쓰]|모\s*[시티스]\s*스(?!\s*템)|모\s*세\s*수(?=\s*야))(?:야|\s+야(?![가-힣]))?[\s,.!?]*')
+INSIDE = re.compile(r'[모못]\s*[세제셰쉐새재쎄]\s*[스쓰](?:야|\s+야(?![가-힣]))?(?:[\s,.!?]+|$)')   # after a word or two ("저기 모세스"): the clear ones only, and whole ("이모 새 스피커")
 
 
 # Said alone, anything that sounds near it will do (2026-12-17 the user: "비슷한 음성이라도 반응하게"): how far its letters are from these.
@@ -137,18 +138,39 @@ def bare(text):
     return re.sub(r'[\W_]', '', text)
 
 
-def wake_rest(text):
-    """What follows the wake word; None: it is not called."""
+def near(text, calls=CALLS, most=1):
+    return 2 <= len(bare(text)) <= 5 and min(far(bare(text), c) for c in calls) < most
+
+
+def like_call(text):
+    """Its first letters are not far from the call: worth another try."""
+    return any(far(bare(text)[:n], c) < 2 for n in range(1, 6) for c in CALLS)
+
+
+def wake_rest(text, waiting=False):
+    """What follows the wake word; None: it is not called. waiting: a word or two (4 letters) may come before it; not in an order being said ("그 모세스 화면을 고쳐줘")."""
     m = WAKE.match(text)
     if m:
-        return text[m.end():].strip()
-    return '' if 2 <= len(bare(text)) <= 5 and min(far(bare(text), c) for c in CALLS) < 1 else None
+        rest = text[m.end():].strip()
+        again = wake_rest(rest)   # ("모세스 모세스")
+        return rest if again is None else again
+    if near(text):
+        return ''
+    if waiting:
+        for m in INSIDE.finditer(text):
+            if len(bare(text[:m.start()])) <= 4:
+                return text[m.end():].strip()
+        words = text.split()
+        if any(len(bare(''.join(words[:k]))) <= 4 and near(''.join(words[k:]), CALLS[:2], 0.85) for k in range(1, len(words))):
+            return ''
+    return None
 
 
 # ---- the part without sound or models: the clock, the voice detector, the recognizer and the voice are given (the tests give their own)
 
 RATE, BLOCK = 16000, 512            # what the detector takes at a time (32 ms)
 PRE = int(0.5 * RATE)               # the sound before a piece goes along with it: the detector starts late, and "실행" without its first sound is not understood
+REST, CALL_REST = 0.6, 0.2          # s of silence that end a sentence (speech is noticed 0.1 s after it starts again: a rest of 0.5 s parts two commands); the call while waiting for it: at once
 QUIET_MS, MISS_MS = 3000, 10000
 LISTEN_MS, TAIL_MS, STALE_MS, BEAT_MS, HOLD_MS = 60000, 200, 15000, 2000, 30000   # (TAIL: Heami ends with 0.75 s of silence of its own)
 SOUND, ALIVE = 0.001, 0.0005        # a block's loudest point: something is heard; less than ALIVE: nothing at all (an empty jack: 0.00006. The built-in one gives no more in a quiet room, so only a sound tells them apart)
@@ -179,11 +201,13 @@ class Pick:
 
 
 class Voice:
-    """detect(block) -> (someone speaks now, [pieces that ended]); detect.reset(). recognize(piece) -> text. speak(text) -> returns when said (called in a thread). save(state), load() -> ctl."""
+    """detect(block, rest) -> (someone speaks now, [pieces that ended, rest s of silence after them]); detect.back(): the last piece has not ended yet; detect.reset(). recognize(piece) -> text. again(piece) -> the piece in other ways, when the call was not clear.
+    speak(text) -> returns when said (called in a thread), chime() -> at once: the call was heard. save(state), load() -> ctl."""
+    again, chime = staticmethod(lambda piece: ()), None
 
     def __init__(self, token, detect, recognize, speak, save, load, clock=lambda: int(time.time() * 1000), spawn=lambda f: threading.Thread(target=f, daemon=True).start()):
         self.token, self.detect, self.recognize, self.speak, self.save, self.load, self.clock, self.spawn = token, detect, recognize, speak, save, load, clock, spawn
-        self.state = {'token': token, 'at': 0, 'ready': False, 'mode': 'wait', 'speaking': False, 'hearing': False, 'error': None, 'mic': None, 'quiet': False, 'miss': None, 'events': []}
+        self.state = {'token': token, 'at': 0, 'ready': False, 'mode': 'wait', 'speaking': False, 'hearing': False, 'error': None, 'mic': None, 'quiet': False, 'miss': None, 'misses': [], 'events': []}
         self.born = clock()
         self.seen = False            # its own ctl.json was there
         self.waits = None            # ctl.wait as last seen
@@ -191,6 +215,7 @@ class Voice:
         self.n, self.quiet_at, self.hear_at = 0, self.born, 0   # the last event; since when nobody speaks; since when someone does
         self.ready_at = self.miss_at = 0
         self.shown = None
+        self.order = False           # an order goes with the call being said
 
     def over(self, ctl):
         return not ctl or ctl.get('token') != self.token or not ctl.get('on') or self.clock() - (ctl.get('at') or 0) > STALE_MS
@@ -241,7 +266,7 @@ class Voice:
         if s['speaking']:
             s['hearing'] = False
             if not self.talking and not self.say and now >= self.deaf_until:
-                s['speaking'], self.quiet_at = False, now
+                s['speaking'], self.quiet_at, self.order = False, now, False
                 self.detect.reset()
         if s['mode'] == 'listen' and not s['speaking'] and not s['hearing'] and now - self.quiet_at >= LISTEN_MS:
             s['mode'] = 'wait'
@@ -258,24 +283,39 @@ class Voice:
         s = self.state
         if s['speaking'] or at < self.deaf_until:
             return
-        hearing, pieces = self.detect(block)
+        rest = CALL_REST if s['mode'] == 'wait' and not self.order else REST
+        hearing, pieces = self.detect(block, rest)
         if hearing and not s['hearing']:
             self.hear_at = self.clock()
         if s['hearing'] and not hearing:
             self.quiet_at = self.clock()
         s['hearing'] = hearing
         for piece in pieces:
-            self.heard(self.recognize(piece).strip())
+            text = self.recognize(piece).strip()
+            if s['mode'] == 'wait' and wake_rest(text, True) is None and like_call(text):
+                text = next((t for t in (self.recognize(p).strip() for p in self.again(piece)) if wake_rest(t, True) is not None), text)
+            if rest == CALL_REST and s['mode'] == 'wait' and wake_rest(text, True):   # ("모세스 취소" is not the whole of "모세스 취소 … 버튼을 고쳐줘": till the longer rest)
+                self.detect.back()
+                self.order = s['hearing'] = True
+                continue
+            if self.order and wake_rest(text, True) is None:   # (the whole of it read another way: it was called all the same)
+                text = '모세스 ' + text
+            self.order = False
+            self.heard(text)
 
     def heard(self, text):
-        s, rest = self.state, wake_rest(text)
+        s = self.state
+        rest = wake_rest(text, s['mode'] == 'wait')
         if rest is None and text in ('', '그', '그.'):   # ("그": what the model makes of a noise)
             return
         if rest is None and s['mode'] == 'wait':
             if len(bare(text)) <= 6:   # (the person sees what was understood instead of the call; a longer sentence is not theirs to show)
                 s['miss'], self.miss_at = text, self.clock()
+                s['misses'] = [*s['misses'], {'at': self.clock(), 'text': text}][-10:]
             return
         s['miss'] = None
+        if rest is not None and self.chime:
+            self.chime()
         self.n, self.quiet_at = self.n + 1, self.clock()
         s['mode'] = 'listen'
         s['events'] = [*s['events'], {'n': self.n, 'at': self.clock(), 'wake': rest is not None, 'text': text if rest is None else rest}][-20:]
@@ -312,7 +352,7 @@ class Detect:
         import sherpa_onnx
         c = sherpa_onnx.VadModelConfig()
         c.silero_vad.model = str(D / 'model' / 'silero_vad.onnx')
-        c.silero_vad.min_silence_duration = 0.5   # a rest of 0.6 s parts two commands
+        c.silero_vad.min_silence_duration = CALL_REST
         c.silero_vad.min_speech_duration = 0.1    # "취소" said quickly counts
         c.silero_vad.max_speech_duration = 20
         c.sample_rate, c.num_threads = RATE, 1
@@ -322,23 +362,31 @@ class Detect:
     def reset(self):
         self.vad.reset()
         self.past, self.end, self.cut, self.since = self.np.zeros(0, self.np.float32), 0, 0, 0   # the last 30 s, where they end in the detector's count, the end of the last piece, the last silence
+        self.held = None                # [start, end] of what was said and may go on
 
-    def __call__(self, block):
+    def __call__(self, block, rest=REST):
         np = self.np
         self.vad.accept_waveform(block)
         self.past, self.end, out = np.concatenate([self.past, block])[-30 * RATE:], self.end + len(block), []
-        if not self.vad.is_speech_detected():
-            self.since = self.end
-        elif self.end - self.since > 28 * RATE:   # (past max_speech_duration it only looks harder for a pause: without one, cut here)
+        full = self.end - self.since > 28 * RATE
+        if full:                        # (past max_speech_duration it only looks harder for a pause: without one, cut here)
             self.vad.flush()
-            self.since = self.end
         while not self.vad.empty():
             a, n = self.vad.front.start, len(self.vad.front.samples)
             self.vad.pop()
-            base = self.end - len(self.past)
-            out.append(self.past[max(0, max(a - PRE, self.cut) - base):a + n - base].copy())
-            self.cut = a + n
-        return self.vad.is_speech_detected(), out
+            self.held = [self.held[0] if self.held else a, a + n]
+        talking = self.vad.is_speech_detected()
+        if self.held and (full or not talking and (self.end - self.held[1] >= rest * RATE or self.end - self.since > 20 * RATE)):   # (a long one: at any pause, before it is cut inside a word)
+            self.last = self.held, self.cut, self.since
+            (a, b), base = self.held, self.end - len(self.past)
+            out.append(self.past[max(0, max(a - PRE, self.cut) - base):b - base].copy())
+            self.cut, self.held = b, None
+        if full or not talking and not self.held:
+            self.since = self.end
+        return talking or bool(self.held), out
+
+    def back(self):
+        self.held, self.cut, self.since = self.last
 
 
 class Recognize:
@@ -351,6 +399,37 @@ class Recognize:
         s.accept_waveform(RATE, piece)
         self.r.decode_stream(s)
         return s.result.text
+
+
+def again(piece):
+    """A short piece a little slower, faster, with silence round it, louder: a call the recognizer missed once it often writes right in one of these (measured: docs/mosses-voice.md)."""
+    import numpy as np
+    if len(piece) > 4 * RATE:
+        return
+    for speed in (0.88, 1.14):
+        yield np.interp(np.arange(0, len(piece), speed), np.arange(len(piece)), piece).astype(np.float32)
+    yield np.pad(piece, int(0.3 * RATE))
+    yield piece * (0.5 / max(float(abs(piece).max()), 1e-4))
+
+
+class Chime:
+    """Two short soft notes: the call was heard. Instead of a spoken answer, through which it could not hear the order. The loudspeaker stays open while it is on: opening it takes 0.5 to 1 s."""
+
+    def __init__(self):
+        import sounddevice
+        rate, top = 44100, 4000
+        notes = [math.sin(2 * math.pi * hz * i / rate) * min(1, i / 400, (n - i) / 1200) for hz, n in ((660, 2600), (990, 4000)) for i in range(n)]
+        self.sound = b''.join(int(top * x).to_bytes(2, 'little', signed=True) for x in notes)
+        self.at = len(self.sound)
+        self.stream = sounddevice.RawOutputStream(samplerate=rate, channels=1, dtype='int16', latency='low', callback=self.play)
+        self.stream.start()
+
+    def play(self, out, *_):
+        a, self.at = self.at, self.at + len(out)
+        out[:] = self.sound[a:a + len(out)].ljust(len(out), b'\0')
+
+    def __call__(self):
+        self.at = 0
 
 
 def speak(text):
@@ -381,6 +460,7 @@ def watch(voice, sleep=time.sleep, leave=lambda: os._exit(1)):
 
 def run(token, wavs=(), mute=False):
     blocks, mics, pick = queue.Queue(), None, None
+    early = []                          # what was said before the models were ready
     now = lambda: int(time.monotonic() * 1000)
     parts = []                          # the detector and the recognizer, or what went wrong
 
@@ -390,6 +470,7 @@ def run(token, wavs=(), mute=False):
         except Exception as e:
             parts.append(e)
     voice = Voice(token, None, None, (lambda t: time.sleep(0.3 + 0.13 * len(t))) if mute else speak, save, load)
+    voice.again = again
     threading.Thread(target=prepare, daemon=True).start()
     threading.Thread(target=watch, args=(voice,), daemon=True).start()
     last = now()                        # when sound last came
@@ -402,11 +483,17 @@ def run(token, wavs=(), mute=False):
                     break
             if voice.seen and parts and isinstance(parts[-1], Exception):
                 raise parts[-1]
-            if not voice.state['ready'] and len(parts) == 2 and voice.seen:
-                voice.detect, voice.recognize = parts
+            if not mics and voice.seen:   # (at once: somebody calls while the models are still being read)
                 mics = Feed(wavs, blocks) if wavs else Microphones(blocks)
                 pick = Pick(mics.default)
+                if not mute:
+                    try:
+                        voice.chime = Chime()
+                    except Exception:   # (no loudspeaker: the App shows that it was called)
+                        pass
                 last = now()
+            if not voice.state['ready'] and len(parts) == 2 and mics:
+                voice.detect, voice.recognize = parts
                 voice.ready()
             try:
                 got = blocks.get(timeout=0.1)
@@ -415,19 +502,21 @@ def run(token, wavs=(), mute=False):
                 if pick.mic != chosen:
                     mics.keep(pick.mic)
                     voice.picked(mics.name(pick.mic))
-                for at, block in hear:
-                    voice.sound(block, at)
+                early += hear
             except queue.Empty:
-                if voice.state['ready'] and now() - last > 5000:
+                if mics and now() - last > 5000:
                     raise RuntimeError('microphone: no sound comes any more')
+            while early and voice.state['ready']:
+                at, block = early.pop(0)
+                voice.sound(block, at)
             voice.tick()
     except Exception as e:
         voice.state['error'] = f'{e.__class__.__name__}: {e}'[:200]
-    if mics:
-        mics.close()
     if voice.seen and (load() or {}).get('token') == token:   # (else another one has taken over: the file is its)
-        voice.state.update(at=voice.clock(), ready=False, speaking=False, hearing=False, quiet=False, miss=None, events=[])   # (nothing heard stays behind)
+        voice.state.update(at=voice.clock(), ready=False, speaking=False, hearing=False, quiet=False, miss=None, misses=[], events=[])   # (nothing heard stays behind)
         save(voice.state)
+    if mics:                            # (after the file: one that hangs is ended by watch)
+        mics.close()
     os._exit(1 if voice.state['error'] else 0)             # (a voice still speaking stops here)
 
 
