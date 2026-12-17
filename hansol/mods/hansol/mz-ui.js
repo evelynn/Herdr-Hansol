@@ -90,12 +90,14 @@ const drawLines = (id, w, h, c, colour, first, t0, ms) => { const gap = ms / 4, 
     out.child(line(`${id}-${k}`, div().id(`${id}-${k}`).absolute().bg(colour), 0))
       .child(hot(k, line(`${id}-hc${k}`, div().id(`${id}-hc${k}`).absolute().bg(tn("#f2feff")), SLASH))); });
   return out.child(span(`${id}-c`, w, h, first, t0 + ms, null, cutLine(w, h, c, colour, 1, 0))); };
+// 2026-12-17 (#142) The steady part of appear, also used by active MAIN buttons.
+export const cutNeon = (w, h, c, line = NEON) => div().absolute().left(0).top(0).w(w).h(h).child(cutLine(w, h, c, line + "1c", 8, 6)).child(cutLine(w, h, c, line + "40", 4, 6)).child(cutLine(w, h, c, line, 1.2, 6));
 // A panel (w x h) that appears in `ms` (as fractions of it): lines 0-0.36, flicker 0.43-0.53, neon from 0.57 (its surge fades 0.6-0.85),
 // glass 0.6-0.8, content 0.7-1. content: laid out from the panel's top left (null: the outline alone).
 // o: { c (the cut, 10), line (the neon colour, #rrggbb), fill (null: no glass), ms (1000) }.
 export const appear = (id, w, h, first, content, o = {}) => {
   const { c = 10, line = NEON, fill = tn("#07111ffa"), ms = 1000 } = o, t = (x) => Math.round(ms * x), fade = (from, to) => ({ delay: t(from), duration: t(to - from), easing: "ease-out" });
-  const neon = div().absolute().left(0).top(0).w(w).h(h).child(cutLine(w, h, c, line + "1c", 8, 6)).child(cutLine(w, h, c, line + "40", 4, 6)).child(cutLine(w, h, c, line, 1.2, 6));
+  const neon = cutNeon(w, h, c, line);
   return div().id(id).relative().flex_none().w(w).h(h)
     .when(!!fill, (e) => e.child(div().id(`${id}-glass`).absolute().left(0).top(0).w(w).h(h).opacity(first ? 0 : 1).transition("opacity", fade(0.6, 0.8))
       .child(paint(shape(`cut-fill|${w}|${h}|${c}`, () => PathBuilder.fill().add_polygon(cutBox(w, h, c), true)), fill).absolute().left(0).top(0).w(w).h(h))))
@@ -114,7 +116,7 @@ export const cutRow = (el, h, c, fill, line, mid) => el.child(wedge(h, c, fill, 
 // A fixed-size plate (2 paths; a cut row is 4): the status panel draws many of these on every refresh (2026-11-28: 4-path tags made the floor's
 // draw 65% slower and its render was sometimes cut off, "This view could not be re-rendered: interrupted").
 export const cutTag = (text, colour, h = 17, font = KO, strong = false) => {
-  const t = String(text), size = h > 18 ? 11 : 10, c = h > 18 ? 6 : 5, w = Math.ceil(textW(t, size) + 2 * c + 6);
+  const t = String(text), size = h === 24 ? 12.5 : h > 18 ? 11 : 10, c = h > 18 ? 6 : 5, w = Math.ceil(textW(t, size) + 2 * c + 6);
   return cutPlate(w, h, c, colour + (strong ? "1c" : "22"), strong ? colour : colour + "66")
     .child(div().absolute().left(0).top(0).w(w).h(h).flex().items_center().justify_center().whitespace_nowrap().text_size(size).font_family(font).font_weight(600).text_color(colour).child(t));
 };

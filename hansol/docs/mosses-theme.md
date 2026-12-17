@@ -221,6 +221,9 @@ MOSSES 레이아웃의 BOARD는 MOSSES 전용 화면(`mzBoardView`). 길드의 B
 
 ## 디자인 규칙 (2026-11-27, `mods/hansol/mz-ui.js`)
 
+- MAIN은 상단 띠의 깎인 버튼과 AGENT STATUS의 상태 막대·카드를 쓴다. 버튼은 높이 30px, 버튼과 상태 태그 글자는 12.5px로 맞춘다.
+- MAIN을 열 때 바깥선만 한 번 그린다. 이후 바깥 틀과 선택한 작업공간, 켜진 버튼에는 세 겹의 네온선을 고정한다.
+
 - 모양은 역할로 정함. 누르는 것(버튼·탭·태그·개수 표시)은 왼쪽 위·오른쪽 아래 두 모서리를 45도로 깎음. 담는 것(창·판·카드·메뉴 상자)은 둥근 모서리.
 - 둥근 정도는 두 가지: 바깥 R_OUT 10(상단 띠·INBOX·AGENT STATUS·터미널 창·Git 창·메뉴 상자), 안쪽 R_IN 6(카드·바닥 이름판·BOARD 칸 머리).
 - 색: 네온 `NEON #56d3ea` 한 곳에서 정의(mosses.js EDGE, terminal-window.js가 가져다 씀). 선택 = 네온선 + 옅은 네온 채움(`NEON_FILL`), 평소 = `LINE #8fb4d84d`, 칸 구분선 = `RULE #8fb4d833`.

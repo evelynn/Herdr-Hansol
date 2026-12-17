@@ -85,7 +85,8 @@ test("a launch: its first order is fine once the flagship is there, the ones giv
 
 test("the line in the MAIN window says it, and the counts leave it out", () => on({ send: () => GONE }, async (w) => {
   w.SHARED.set("hansol.mzCarrier", { sys: KEY }); w.SHARED.set("hansol.mzScreen", "carrier"); w.order("일"); await w.later(5); w.LOG.on = []; await w.run(0.5); const text = w.LOG.on.flatMap((e) => e.text); w.LOG.on = null;
-  for (const t of ["전달 실패 · 다시 보내는 중 (1/3)", "진행 중 0", "전달 실패 1", "진행 0"]) assert.ok(text.includes(t), t + " in " + text.slice(0, 80).join("|"));
+  assert.ok(text.some((t, i) => t === "진행 중" && text[i + 1] === "00"));
+  for (const t of ["전달 실패 · 다시 보내는 중 (1/3)", "전달 실패 1", "진행 0"]) assert.ok(text.includes(t), t + " in " + text.slice(0, 80).join("|"));
 }));
 
 // 2026-12-16 the independent review's nine counterexamples (기함 검수 반려), by their numbers.

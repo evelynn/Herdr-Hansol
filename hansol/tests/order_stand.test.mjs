@@ -11,7 +11,7 @@ async function fleet(nos, more = {}) {
   const give = (ns, f = {}) => w.SHARED.set("hansol.mzOrders", { [KEY]: [...(w.SHARED.get("hansol.mzOrders")?.[KEY] ?? []), ...ns.map((n, i) => ({ at: Date.now() - 9 + i, n, text: "일 " + n, flag: "f", to: F, dir: "C:/w", base: [...files], reps: [], sent: { st: "ok", id: F }, ...f }))] });
   give(nos, more); const orders = () => w.SHARED.get("hansol.mzOrders")[KEY], open = () => orders().filter((o) => !o.endAt).map((o) => o.n);
   const write = (n, ...ns) => { files.push(`통합-${n}.md`); w.FILES.set(P(n), T(...ns)); };
-  const draw = async () => { w.LOG.on = []; await w.run(0.5); const els = w.LOG.on; w.LOG.on = null; return { els, text: els.flatMap((e) => e.text), get: (id) => els.find((e) => e.id === id) }; };
+  const draw = async () => { w.LOG.on = []; await w.run(0.5); const els = w.LOG.on; w.LOG.on = null; return { els, text: els.flatMap((e) => e.text), tag: (id) => els[els.findIndex((e) => e.id === id) + 3].text, get: (id) => els.find((e) => e.id === id) }; };
   const turn = (status, a = w.list[0]) => Object.assign(a, { status, since: Date.now() });
   return Object.assign(w, { files, give, orders, open, write, draw, turn, looks: () => looks, broken: (v) => { broken = v; }, ship: () => w.SCENE.flagSpots[0]?.st });
 }
@@ -19,7 +19,7 @@ const on = (nos, f, more) => async () => { const w = await fleet(nos, more); try
 
 test("#92 #93: a report of #88 and #94 ends those two alone; their own report ends them, and each leads to its own", on([88, 92, 93, 94], async (w) => {
   w.turn("working"); await w.run(4); w.write("233401", 88, 94); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), [92, 93]); w.turn("working"); await w.run(600); assert.deepEqual(w.open(), [92, 93]);
-  w.part.mz.past = KEY; let s = await w.draw(); assert.ok(s.text.includes("진행 중 2") && s.text.includes("진행 2"), "the counts");
+  w.part.mz.past = KEY; let s = await w.draw(); assert.ok(s.text.some((t, i) => t === "진행 중" && s.text[i + 1] === "02") && s.text.includes("진행 2"), "the counts");
   w.write("011842", 92, 93); w.turn("done"); await w.run(4); assert.deepEqual(w.open(), []);
   s = await w.draw(); const ev = { stop_propagation() {}, notify() {}, timer: { after: (_m, f) => f(ev) } }; for (const [i, n] of [[0, "233401"], [1, "011842"], [2, "011842"], [3, "233401"]]) { s.get("mz-cv-orep-" + i).click({}, ev); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P(n), "row " + i); }
 }));
@@ -29,15 +29,15 @@ test("#102 #103: given while the report of the orders before them is written: st
 }));
 
 test("#104: stopped by the person after 9 s, nothing said of it: never done by itself, 멈춤 after 2 minutes, on its line, the badge, the ship and the middle picture; by hand it is done, 보고서 없음", on([104], async (w) => {
-  w.turn("working"); await w.run(9); w.turn("idle"); await w.run(60); let s = await w.draw(); assert.ok(!s.text.some((t) => /멈춤/.test(t))); assert.equal(w.ship(), "working"); assert.ok(s.text.includes("기함 작업 중"));
-  await w.run(70); s = await w.draw(); assert.deepEqual(w.open(), [104]); assert.ok(s.text.includes("#104 멈춤") && s.text.includes("! 멈춤 · 확인") && s.get("mz-cv-ask-0")); assert.equal(w.ship(), "blocked"); assert.equal(w.MAIN.look, "decision");
+  w.turn("working"); await w.run(9); w.turn("idle"); await w.run(60); let s = await w.draw(); assert.ok(!s.text.some((t) => /멈춤/.test(t))); assert.equal(w.ship(), "working"); assert.ok(s.text.includes("● 기함 작업 중"));
+  await w.run(70); s = await w.draw(); assert.deepEqual(w.open(), [104]); assert.ok(s.text.includes("#104 멈춤")); assert.deepEqual(s.tag("mz-cv-ask-0"), ["멈춤 · 확인"]); assert.equal(w.ship(), "blocked"); assert.equal(w.MAIN.look, "decision");
   w.turn("working"); s = await w.draw(); assert.equal(w.ship(), "working"); assert.notEqual(w.MAIN.look, "decision"); w.turn("idle"); await w.run(130);
   const ev = { stop_propagation() {}, notify() {} }; (await w.draw()).get("mz-cv-done-0").click({}, ev); w.part.mz.past = KEY; await w.run(2); s = await w.draw(); assert.ok(s.text.includes("보고서 없음") && s.text.includes("기함 대기 중")); assert.equal(w.ship(), "idle");
 }));
 
 test("t8m: its turn is over, the two it gave #106 to work: at work, not done; both done too: 멈춤; a question in its dialog comes first", on([106], async (w) => {
-  w.turn("done"); w.turn("working", w.list[1]); w.turn("working", w.list[2]); await w.run(300); let s = await w.draw(); assert.ok(s.text.includes("기함 작업 중") && !s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "working"); assert.deepEqual(w.open(), [106]);
-  w.turn("idle", w.list[1]); w.turn("done", w.list[2]); await w.run(130); s = await w.draw(); assert.ok(s.text.includes("! 멈춤 · 확인")); w.turn("blocked"); s = await w.draw(); assert.ok(s.text.includes("! 결정 필요")); w.list[0].labels = { "mz.done.106": "1" }; w.turn("done"); await w.run(4); s = await w.draw(); assert.ok(s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "done");
+  w.turn("done"); w.turn("working", w.list[1]); w.turn("working", w.list[2]); await w.run(300); let s = await w.draw(); assert.ok(s.text.includes("● 기함 작업 중") && !s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "working"); assert.deepEqual(w.open(), [106]);
+  w.turn("idle", w.list[1]); w.turn("done", w.list[2]); await w.run(130); s = await w.draw(); assert.deepEqual(s.tag("mz-cv-ask-0"), ["멈춤 · 확인"]); w.turn("blocked"); s = await w.draw(); assert.deepEqual(s.tag("mz-cv-ask-0"), ["결정 필요"]); w.list[0].labels = { "mz.done.106": "1" }; w.turn("done"); await w.run(4); s = await w.draw(); assert.ok(s.text.includes("기함 작업 보고")); assert.equal(w.ship(), "done");
 }, { plan: "self,Alpha2,Alpha3" }));
 
 test("orders ended before this stay ended; an old report's numbers are read once and end what was left", on([], async (w) => {
@@ -129,7 +129,7 @@ test("B1: what waits for the person, with what it asks, by the middle picture an
 
 test("B3: an ended order is gone from the list; its number is on its report, under the planet and in 지난 지령 with its own result", on([88, 89], async (w) => {
   w.turn("working"); await w.run(3); w.files.push("통합-1.md"); w.FILES.set(P("1"), "# [통합 보고] 제목\n\n## 지령별 결과\n\n| 지령 | 담당 위성 | 결과 | 상태 |\n|---|---|---|---|\n| #88 | t1 | 버튼 고침 | 완료 |\n| #89 | t2 | 문서 고침 | 완료 |"); w.turn("done"); await w.run(4); let s = await w.draw();
-  assert.ok(!s.get("mz-cv-o-o0") && s.text.includes("진행 중 0") && s.text.includes("#88·#89 제목")); assert.deepEqual(s.get("mz-or-0").text, ["#88·#89 끝남 · 보고서 1"]); s.get("mz-or-0").click({}, EV); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P("1")); w.SHARED.set("hansol.mzReportRead", { [P("1")]: 1 });
+  assert.ok(!s.get("mz-cv-o-o0") && s.text.some((t, i) => t === "진행 중" && s.text[i + 1] === "00") && s.text.includes("#88·#89 제목")); assert.deepEqual(s.get("mz-or-0").text, ["#88·#89 끝남 · 보고서 1"]); s.get("mz-or-0").click({}, EV); assert.equal(w.SHARED.get("hansol.mzCarrier").rep, P("1")); w.SHARED.set("hansol.mzReportRead", { [P("1")]: 1 });
   (await w.draw()).get("mz-cv-past").click({}, EV); await w.draw(); s = await w.draw(); assert.deepEqual([s.get("mz-cv-res-0").text, s.get("mz-cv-res-1").text], [["문서 고침 · 완료"], ["버튼 고침 · 완료"]]); assert.ok(s.text.includes("#89 일 89") && s.get("mz-cv-orep-0")); assert.ok(!s.get("mz-or-0") && s.text.includes("3 Agents"), "read: as before");
 }));
 
@@ -140,7 +140,7 @@ test("B3: a report that has no row of the order (kept under it by its time) show
 
 test("B1: a flagship put down with its order open and stopped is asked about too; an old order whose flagship is gone says so in every view", on([7], async (w) => {
   w.SHARED.set("hansol.mzFlag", { [KEY]: "app:Alpha2" }); w.turn("idle"); await w.run(130); let s = await w.draw(); assert.ok(s.text.includes("결정 필요 1") && s.text.includes("#7 멈춤 · 일 7")); assert.equal(w.MAIN.look, "decision"); assert.equal(s.get("mz-cv-d-0-o0").text[0], "#7 멈춤");
-  w.SHARED.set("hansol.mzOrders", { [KEY]: [{ at: Date.now() - 300000, n: 8, text: "옛 지령" }] }); w.SHARED.set("hansol.mzFlag", { [KEY]: "app:gone" }); await w.run(90); s = await w.draw(); assert.deepEqual([s.get("mz-ol-0").text[0], s.get("mz-cv-d-0-o0").text[0], s.get("mz-cv-st-0").text[0]], ["#8 기함 종료됨", "#8 기함 종료됨", "기함 종료됨"]);
+  w.SHARED.set("hansol.mzOrders", { [KEY]: [{ at: Date.now() - 300000, n: 8, text: "옛 지령" }] }); w.SHARED.set("hansol.mzFlag", { [KEY]: "app:gone" }); await w.run(90); s = await w.draw(); assert.deepEqual([s.get("mz-ol-0").text[0], s.get("mz-cv-d-0-o0").text[0], s.tag("mz-cv-st-0")[0]], ["#8 기함 종료됨", "#8 기함 종료됨", "기함 종료됨"]);
 }));
 
 test("B2: too long for its place, the order's words are cut, the reports and approvals after it are not", on([106], async (w) => {

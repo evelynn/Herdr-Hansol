@@ -27,22 +27,23 @@ test("the gist: the results table's rows as '#n 결과 · 상태', three at most
 });
 
 test("none: nothing there; one comes: its title and gist, never its text; still unread; its file read once however often it is drawn", async () => {
-  const w = await main(); try { let s = await w.draw(); assert.ok(!s.has("mz-cv-rhead") && s.rows === 0); w.FILES.set(P(1), T5); const rep0 = w.SHARED.get("hansol.mzCarrier"); w.add(1, R(1, "첫째")); s = await w.draw();
+  const w = await main(); try { let s = await w.draw(); assert.ok(s.has("mz-cv-rhead") && s.texts.some((t, i) => t === "완료 보고서" && s.texts[i + 1] === "00") && s.rows === 0); w.FILES.set(P(1), T5); const rep0 = w.SHARED.get("hansol.mzCarrier"); w.add(1, R(1, "첫째")); s = await w.draw();
     assert.deepEqual(s.row(0), ["첫째", s.row(0)[1], "#1 결과 1 (abc1) · 완료", "#2 결과 2 (abc2) · 완료", "#3 결과 3 (abc3) · 완료", "외 2건", "확인", "크게 보기"]); assert.ok(!s.md, "no text, no box");
-    assert.ok(s.texts.includes("완료 보고서 · 안 읽음 1") && s.texts.includes("보고서 1")); assert.deepEqual(w.read(), [], "seen by nobody yet"); assert.deepEqual(w.SHARED.get("hansol.mzCarrier"), rep0, "the REPORT window's choice is left alone");
+    assert.ok(s.texts.some((t, i) => t === "완료 보고서" && s.texts[i + 1] === "01") && s.texts.includes("안 읽음 1") && s.texts.includes("보고서 1")); assert.deepEqual(w.read(), [], "seen by nobody yet"); assert.deepEqual(w.SHARED.get("hansol.mzCarrier"), rep0, "the REPORT window's choice is left alone"); assert.ok(!s.has("mz-cv-rall"));
     for (let i = 0; i < 5; i++) await w.draw(); assert.deepEqual(w.READS, [P(1)]); const line = s.els.find((e) => e.text[0] === "#1 결과 1 (abc1) · 완료"); assert.ok(line.did.truncate && line.did.min_w, "cut to the width with …"); assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
 });
 
 test("확인: read; with none unread the latest's title alone, nothing to press, its file not read; a newer one shows its gist", async () => {
   const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째") }, { [P(1)]: 5 }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.row(0).slice(2)], [1, ["본문2", "확인", "크게 보기"]], "the read one is not listed");
-    s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual(w.read().sort(), [P(1), P(2)]); assert.deepEqual([s.rows, s.row(0).length, s.has("mz-cv-rok-0"), s.has("mz-cv-rt-0")], [1, 2, false, false]); assert.ok(s.texts.includes("완료 보고서") && s.texts.includes("둘째"));
+    s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual(w.read().sort(), [P(1), P(2)]); assert.deepEqual([s.rows, s.row(0).length, s.has("mz-cv-rok-0"), s.has("mz-cv-rt-0")], [1, 2, false, false]); assert.ok(s.texts.some((t, i) => t === "완료 보고서" && s.texts[i + 1] === "02") && s.texts.includes("둘째"));
+    assert.ok(s.has("mz-cv-rall") && !s.has("mz-cv-rmore")); s.press("mz-cv-rall"); assert.ok(w.OVER.some((o) => o.spec.layout?.children[0].content.props.address === w.REPORT));
     w.add(3, R(3, "셋째")); s = await w.draw(); assert.deepEqual(s.row(0).slice(2), ["본문3", "확인", "크게 보기"]); assert.deepEqual(w.READS.sort(), [P(2), P(3)]);
   } finally { w.end(); }
 });
 
 test("several unread: the newest two with their gist and buttons, the rest a count that opens the REPORT window (2026-12-17 #106 B3); 확인 marks that one only", async () => {
-  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째"), [P(3)]: R(3, "셋째") }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2], s.row(1)[2]], [2, "본문3", "본문2"]); assert.equal(w.READS.length, 2); assert.ok(s.texts.includes("외 1장") && s.texts.includes("완료 보고서 · 안 읽음 3"));
+  const w = await main({ [P(1)]: R(1, "첫째"), [P(2)]: R(2, "둘째"), [P(3)]: R(3, "셋째") }); for (const n of [1, 2, 3]) w.FILES.set(P(n), "본문" + n); try { let s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2], s.row(1)[2]], [2, "본문3", "본문2"]); assert.equal(w.READS.length, 2); assert.ok(s.texts.includes("외 1장") && s.texts.some((t, i) => t === "완료 보고서" && s.texts[i + 1] === "03") && s.texts.includes("안 읽음 3")); assert.ok(s.has("mz-cv-rmore") && !s.has("mz-cv-rall"));
     s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual([w.read(), s.rows, s.row(0)[2], s.row(1)[2], s.has("mz-cv-rmore")], [[P(3)], 2, "본문2", "본문1", false]); s.press("mz-cv-rok-0"); s = await w.draw(); assert.deepEqual([s.rows, s.row(0)[2]], [1, "본문1"]); } finally { w.end(); }
 });
 
@@ -51,7 +52,7 @@ test("크게 보기 opens the REPORT window on that report", async () => {
 });
 
 test("another work space's report: only its count on its line, its gist once it is chosen; interim reports never", async () => {
-  const w = await main({ [P(7)]: R(7, "베타 보고", "app:Beta"), [D + "20261212-중간보고.md"]: R(9, "중간") }); w.FILES.set(P(7), "베타 본문"); try { let s = await w.draw(); assert.deepEqual([s.rows, s.has("mz-cv-rhead"), s.texts.includes("베타 보고"), s.texts.filter((t) => /^보고서 \d/.test(t))], [0, false, false, ["보고서 1"]]); assert.deepEqual(w.READS, []); s.press("mz-cv-p-1"); s = await w.draw(); assert.equal(s.row(0)[2], "베타 본문"); } finally { w.end(); }
+  const w = await main({ [P(7)]: R(7, "베타 보고", "app:Beta"), [D + "20261212-중간보고.md"]: R(9, "중간") }); w.FILES.set(P(7), "베타 본문"); try { let s = await w.draw(); assert.deepEqual([s.rows, s.has("mz-cv-rhead"), s.texts.includes("베타 보고"), s.texts.filter((t) => /^보고서 \d/.test(t))], [0, true, false, ["보고서 1"]]); assert.deepEqual(w.READS, []); s.press("mz-cv-p-1"); s = await w.draw(); assert.equal(s.row(0)[2], "베타 본문"); } finally { w.end(); }
 });
 
 test("one that cannot be read says so; a path outside .mosses/reports is never read", async () => {
