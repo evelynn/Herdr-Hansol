@@ -1,4 +1,5 @@
-// A short note beside an order to a flagship (2026-12-17, user: guide only, nothing is refused or counted; whether to do it itself or hand it out is the flagship's to judge).
+// A short note beside an order to a flagship (2026-12-17, user: whether to do it itself or hand it out is the flagship's to judge).
+// The one thing refused (2026-12-18 #157, user: "내부적 서브 에이전트는 기함이 아니라 승무원만"): a flagship starts no subagent of its own; its crew may.
 // The order's number is n of "[기함 지령 #n]", or u + the time for one typed into its terminal. The flagship records who does it, and its end, with labels on its own terminal:
 //   hc label <flagship> mz.plan.<id>=<self or crew addresses, by commas>        mz.done.<id>=1
 // 2026-12-18 (#152, a flagship gave its orders to its own subagents, beside three idle crew): its role and how to add crew are in every new conversation of it, so a /clear or a compaction leaves it ready at once.
@@ -42,13 +43,19 @@ async function crewOf($: EngineInterface, term: string): Promise<string[] | null
 
 const own = async ($: EngineInterface, term: string): Promise<{ cwd?: string; labels: Record<string, string> }> => JSON.parse((await $.process.run(['hc', 'get', term], { timeoutMs: 5000 })).stdout)
 
-/** What a flagship's conversation starts with: its role, and the command that adds crew (as mz-command.js briefing gives it with the first order); null: no flagship. */
+/** How a flagship adds crew (as mz-command.js briefing gives it with the first order); '' when hc does not tell its space. */
+async function addCrew($: EngineInterface, term: string): Promise<string> {
+  const me = await own($, term).catch(() => null), space = me?.labels['herdr.space']
+  return space ? '증원(최대 4명): hc run --bg --name <영문 소문자 이름> ' + (me?.cwd ? '--cwd "' + me.cwd + '" ' : '') + '--label herdr.space=' + space + " claude '--allowedTools=Bash(hc:*)' --append-system-prompt-file \"" + (await appHome($)) + '/mods/hansol/crew-role.md" "<승무원에게 시킬 일>" (이 명령의 마지막 인자로 줌: 시동 중인 승무원에게 hc send 로 보낸 글은 사라질 수 있음)' : ''
+}
+
+/** What a flagship's conversation starts with: its role, and how to add crew; null: no flagship. */
 async function roleOf($: EngineInterface): Promise<string | null> {
   const term = await terminal($)
   if (!term || !(await crewOf($, term))) return null
-  const dir = (await appHome($)) + '/mods/hansol/', me = await own($, term).catch(() => null), space = me?.labels['herdr.space']
-  return '(기함 터미널 ' + term + '의 주 세션에게만 해당. 서브에이전트는 무시할 것.)\n' + (await $.fs.read(dir + 'flagship-role.md')).trim()
-    + (space ? '\n- 증원(최대 4명): hc run --bg --name <영문 소문자 이름> ' + (me?.cwd ? '--cwd "' + me.cwd + '" ' : '') + '--label herdr.space=' + space + " claude '--allowedTools=Bash(hc:*)' --append-system-prompt-file \"" + dir + 'crew-role.md" "<승무원에게 시킬 일>" (이 명령의 마지막 인자로 줌: 시동 중인 승무원에게 hc send 로 보낸 글은 사라질 수 있음)' : '')
+  const add = await addCrew($, term)
+  return '(기함 터미널 ' + term + '의 주 세션에게만 해당. 서브에이전트는 무시할 것.)\n' + (await $.fs.read((await appHome($)) + '/mods/hansol/flagship-role.md')).trim()
+    + (add && '\n- ' + add)
 }
 
 export const register: Register = on => {
@@ -56,6 +63,13 @@ export const register: Register = on => {
   on('prompt.context', async ($, e, next) => {
     const role = next.origin?.agentId ? null : await roleOf($).catch(() => null)
     return next(role ? { ...e, blocks: [...e.blocks, { name: 'flagshipRole', text: role }] } : e)
+  })
+  // (a fork with no tool call is the person's own: /subtask, /btw)
+  on('agent.spawn', async ($, e, next) => {
+    const term = e.fork && !e.tool_use_id ? null : await terminal($)
+    const crew = term && (await crewOf($, term))
+    if (!term || !crew) return next(e)
+    return { deny: '기함은 서브에이전트를 쓰지 않음(사용자 지시 #157). 조사·검토·개발 모두 승무원에게 맡길 것: hc send <주소> "<목적·범위·완료 기준>". 승무원: ' + (crew.slice(0, 8).join(', ') || '없음') + '. 쉬는 승무원이 없으면 증원. ' + (await addCrew($, term)) }
   })
   on('prompt.submit', async ($, e, next) => {
     const came = PERSON.has(e.origin.kind) ? orderOf(e.text) : []
@@ -84,7 +98,7 @@ export const register: Register = on => {
     // (one typed and never recorded was talk, not work left open)
     const rest = orders.filter(o => !fresh.some(f => f.id === o.id) && (numbered(o) || o.plan))
     const lines = ['[지시 번호 ' + fresh.map(name).join(', ') + '] 담당 기록: ' + fresh.map(o => 'hc label ' + term + ' mz.plan.' + o.id + '=<담당>').join(' · ') + ' (self 또는 승무원 주소, 쉼표로 여럿). 끝나거나 앞 지시에 이어진 말이면 mz.done.<번호>=1.',
-      '오케스트레이션을 활용: 본 작업은 쉬는 승무원에게(없으면 증원) 맡기고 차례를 끝내 다음 지령을 받음. 서브에이전트는 승무원이 아님(검수·짧은 조회만). 금방 끝나는 일은 직접. 판단은 스스로.',
+      '오케스트레이션을 활용: 본 작업은 쉬는 승무원에게(없으면 증원) 맡기고 차례를 끝내 다음 지령을 받음. 기함은 서브에이전트를 쓸 수 없음(승무원만 가능). 금방 끝나는 일은 직접. 판단은 스스로.',
       '승무원: ' + (crew.slice(0, 8).join(', ') || '없음(필요하면 증원)')]
     if (rest.length) lines.push('끝나지 않은 다른 지시: ' + rest.slice(-5).map(o => name(o) + ' ' + o.text + ' (' + (o.plan || '담당 없음') + ')').join(', '))
     return next({ ...e, context: [...(e.context ?? []), lines.join('\n')] })
