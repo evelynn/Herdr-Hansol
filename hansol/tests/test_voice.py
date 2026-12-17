@@ -67,7 +67,7 @@ class VoiceTest(unittest.TestCase):
 
     def test_only_the_wake_word_counts_while_waiting(self):
         self.on()
-        self.assertEqual(self.hear('~', '비밀 이야기', '모든 작업 멈춰', '실행'), [])
+        self.assertEqual(self.hear('~', '비밀 이야기를 하는 중', '모든 작업 멈춰', '실행'), [])
         self.assertNotIn('비밀', json.dumps(self.files, ensure_ascii=False))
         self.assertEqual(self.hear('모세스 현황'), [(True, '현황')])
         self.assertEqual(self.files[-1]['mode'], 'listen')
@@ -75,10 +75,32 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual([e['n'] for e in self.files[-1]['events']], [1, 2, 3])
 
     def test_wake_word(self):
-        for text, rest in {'모세스': '', '모 세 스': '', '모세습 실행': '실행', '모제스, 취소': '취소', '모세쓰실행해': '실행해', '모세스야 1번': '1번', '모세스야싫은해': '싫은해', '모세수야': '', '모시스 현황': '현황', '모세스 야간 작업': '야간 작업'}.items():
+        for text, rest in {'모세스': '', '모 세 스': '', '모세습 실행': '실행', '모제스, 취소': '취소', '모세쓰실행해': '실행해', '모세스야 1번': '1번', '모세스야싫은해': '싫은해', '모세수야': '', '모시스 현황': '현황', '모세스 야간 작업': '야간 작업',
+                           '모세지': '', '모시지': '', '모티즈': '', '모티야': '', '모테스.': '', '뭐 시스': ''}.items():   # (said alone: anything near it)
             self.assertEqual(mod.wake_rest(text), rest, text)
-        for text in ['모든 작업 멈춰', '모세관 현상', '모세 혈관', '모세가 바다를', '모습 이 이상해', '모시 시스템', '모 시스템 켜', '모서리', '모스크바 날씨', '모스부호', '모세포 세개', '보세요', '못 했어요', '1번 모세스', '메시지', '']:
+        for text in ['모든 작업 멈춰', '모세관 현상', '모세 혈관', '모세가 바다를', '모습 이 이상해', '모시 시스템', '모 시스템 켜', '모서리', '모스크바 날씨', '모스부호', '모세포 세개', '보세요', '못 했어요', '1번 모세스', '메시지', '', '모레야', '보시지', '모시기', '모집', '모델', '못 써', '뭐야', '버스', '마우스', '테스트', '그', '네', '모시지 않아요 오늘은']:
             self.assertIsNone(mod.wake_rest(text), text)
+
+    def test_a_short_sentence_not_taken_for_the_call_is_shown_for_10_s(self):
+        self.on()
+        self.hear('그', '포시지')
+        self.assertEqual((self.files[-1]['miss'], self.files[-1]['events']), ('포시지', []))
+        self.hear('아주 긴 다른 이야기', None, ms=4000)
+        self.assertEqual(self.files[-1]['miss'], '포시지')
+        self.hear(None, ms=2000)
+        self.assertIsNone(self.files[-1]['miss'])
+        self.hear('포시지', '모세스', '포시지')
+        self.assertEqual((self.files[-1]['miss'], len(self.files[-1]['events'])), (None, 2))
+
+    def test_quiet_while_no_microphone_has_given_a_sound(self):
+        self.on()
+        self.hear(None, ms=mod.QUIET_MS - 1)
+        self.assertEqual((self.files[-1]['mic'], self.files[-1]['quiet']), (None, False))
+        self.hear(None)
+        self.assertTrue(self.files[-1]['quiet'])
+        self.v.picked('마이크')
+        self.hear(None)
+        self.assertEqual((self.files[-1]['mic'], self.files[-1]['quiet']), ('마이크', False))
 
     def test_back_to_waiting_after_60_s_or_when_told(self):
         self.on()
@@ -181,6 +203,79 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(len(self.files), n + 1)
 
 
+class PickTest(unittest.TestCase):
+    def play(self, **louds):
+        """One block of each microphone every 32 ms -> the one chosen, what is heard of it. d: the default."""
+        pick, heard = mod.Pick('d'), []
+        for i in range(max(map(len, louds.values()))):
+            for mic, loud in louds.items():
+                if i < len(loud):
+                    heard += pick.take(mic, i * 32, f'{mic}{i}', loud[i])
+        return pick.mic, [b for _, b in heard]
+
+    def test_an_empty_jack_gives_way_to_the_one_with_sound_and_no_word_is_lost(self):
+        mic, heard = self.play(d=[0.00006] * 40, a=[0.0001] * 10 + [0.01] * 30, b=[0.0001] * 10 + [0.004] * 30)
+        self.assertEqual((mic, heard), ('a', [f'a{i}' for i in range(40)]))
+
+    def test_the_default_comes_first_while_it_lives(self):
+        self.assertEqual(self.play(d=[0.0001] * 12 + [0.003] * 9, a=[0.0001] * 10 + [0.05] * 11)[0], 'd')   # the same sound, a little later
+        self.assertEqual(self.play(d=[0.001] * 30, a=[0.005] * 30)[0], 'd')
+
+    def test_the_click_of_a_plug_is_no_sound(self):
+        self.assertEqual(self.play(d=[0.00006] * 5 + [0.3, 0.1] + [0.00006] * 40, a=[0.0001] * 20 + [0.01] * 27)[0], 'a')
+
+    def test_nothing_is_chosen_in_silence_and_only_the_last_5_s_are_kept(self):
+        self.assertEqual(self.play(d=[0.00006] * 400, a=[0.0005] * 400), (None, []))
+        heard = self.play(d=[0.00006] * 400, a=[0.0001] * 385 + [0.01] * 15)[1]
+        self.assertEqual((heard[-1], len(heard) <= 5 * mod.RATE // mod.BLOCK + 10), ('a399', True))
+
+
+class MicrophonesTest(unittest.TestCase):
+    def sounddevice(self, default, level, broken=()):
+        """A made up sounddevice: level: {device: the loudness of its one block}."""
+        names = [(0, 'Sound Mapper - Input', 2), (0, 'Jack (2- Realtek', 2), (0, 'Array (2- Intel', 4), (0, 'Stereo Mix (Re', 2), (0, 'Speakers', 0), (1, 'Array (2- Intel Smart Sound)', 4)]
+        devices = [{'hostapi': a, 'name': n, 'max_input_channels': c} for a, n, c in names]
+        log = []
+
+        class Block(list):
+            def __getitem__(self, _):
+                return self
+
+        class Stream:
+            def __init__(self, device, callback, **_):
+                if device in broken:
+                    raise OSError('busy')
+                self.device, self.callback = device, callback
+
+            def start(self):
+                log.append(('open', self.device))
+                self.callback(Block([level.get(self.device, 0)]))
+
+            def close(self):
+                log.append(('close', self.device))
+        return mock.Mock(default=mock.Mock(device=[default, 4]), query_devices=lambda i=None: devices if i is None else devices[i], InputStream=Stream), log
+
+    def open(self, *args, **more):
+        sd, log = self.sounddevice(*args, **more)
+        with mock.patch.dict(sys.modules, sounddevice=sd), mock.patch.object(mod.time, 'sleep'), mock.patch.object(mod, 'abs', lambda b: mock.Mock(max=lambda: b[0:][0] if not isinstance(b, list) else list.__getitem__(b, 0)), create=True):
+            return mod.Microphones(mod.queue.Queue()), log
+
+    def test_the_others_are_opened_only_when_the_default_is_dead_and_let_go_after(self):
+        self.assertEqual(self.open(1, {1: 0.001})[1], [('open', 1)])
+        mics, log = self.open(1, {1: 0.00006})
+        self.assertEqual(log, [('open', 1), ('open', 2)])   # (not the mapper, the PC's own sound, a loudspeaker, another API's)
+        self.assertEqual(mics.name(2), 'Array (2- Intel Smart Sound)')
+        mics.keep(2)
+        self.assertEqual(log[2:], [('close', 1)])
+        mics.close()
+        self.assertEqual(log[3:], [('close', 2)])
+
+    def test_a_default_that_does_not_open(self):
+        self.assertEqual(self.open(1, {}, broken=[1])[1], [('open', 2)])
+        with self.assertRaises(OSError):
+            self.open(1, {}, broken=[1, 2])
+
+
 class FilesTest(unittest.TestCase):
     def test_a_download_is_kept_only_when_it_is_the_expected_one(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(mod, 'D', Path(tmp)), contextlib.redirect_stdout(io.StringIO()):
@@ -260,6 +355,7 @@ class WholeTest(unittest.TestCase):
                 heard = [(e['wake'], e['text'].replace(' ', '')) for e in events]
                 self.assertEqual([w for w, _ in heard], [True, False, False, False, False], heard)
                 self.assertTrue(heard[1][1].startswith('오류고쳐'), heard)
+                self.assertEqual((state['mic'], state['quiet']), ('wav', False))
                 self.assertEqual([t for _, t in heard[2:]], ['실행', '취소', '2번'])
                 say.append({'n': 1, 'text': '알겠습니다'})
                 ctl()

@@ -20,17 +20,18 @@ const acts = (l) => l.map((a) => [a.act, a.i ?? a.text].filter((x) => x != null)
 test("a sentence -> what to do: the call, a number, the text, 실행", async () => {
   const { heard } = await voiceModule(), h = (text, chosen, wake) => acts(heard({ text, wake }, chosen));
   assert.deepEqual(h("", false, true), ["open"]); assert.deepEqual(h("1번 열어 줘.", false, true), ["open", "pick:1"]); assert.deepEqual(h("현황.", false, true), ["open", "status"]);
-  for (const t of ["2번.", "2 번 작업 공간.", "이번 선택해줘"]) assert.deepEqual(h(t), ["pick:2"], t); assert.deepEqual(h("10번."), ["pick:10"]); assert.deepEqual(h("5 바."), ["pick:5"]); assert.deepEqual(h("일본 작업 공간", false, true), ["open", "pick:1"]); for (const t of ["일본", "일본 수출 화면을 고쳐줘", "신뢰", "전환", "이번", "이번에", "이번 작업을"]) assert.deepEqual(h(t), ["add:" + t], t); assert.deepEqual(h("2번", true), ["pick:2"], "another one, also after one was chosen");
+  for (const t of ["2번.", "2 번 작업 공간.", "이번 선택해줘"]) assert.deepEqual(h(t), ["pick:2"], t); assert.deepEqual(h("10번."), ["pick:10"]); assert.deepEqual(h("5 바."), ["pick:5"]); assert.deepEqual(h("일본 작업 공간", false, true), ["open", "pick:1"]); assert.deepEqual(h("일본 수출 화면을 고쳐줘"), ["add:일본 수출 화면을 고쳐줘"]);
+  for (const [i, ts] of [[1, ["1", "일", "일번", "일본", "첫 번째", "한번"]], [2, ["이번", "이분", "2 분", "이번에", "이번 작업을", "두번째 작업 공간", "2번으로 해줘"]], [3, ["삼본", "3", "세 번"]], [4, ["사번이요"]]]) for (const t of ts) assert.deepEqual(h(t), ["pick:" + i], t); for (const t of ["이번", "이번에", "이번 작업을", "일본", "한번"]) assert.deepEqual(h(t, true), ["add:" + t], "named already: " + t); for (const t of ["2번", "2번이요", "2번이요."]) assert.deepEqual(h(t, true), ["pick:2"], "another one, also after one was chosen: " + t);
   assert.deepEqual(h("1번 출하 처리 화면을 고쳐줘."), ["pick:1", "add:출하 처리 화면을 고쳐줘."]); assert.deepEqual(h("1번 출하 처리 화면을 고쳐줘. 실행.", false, true), ["open", "pick:1", "add:출하 처리 화면을 고쳐줘.", "send"]);
-  assert.deepEqual(h("2번 항목을 고쳐줘.", true), ["add:2번 항목을 고쳐줘."], "chosen already: a number in the text stays in the text"); for (const t of ["이번 주 배포를 정리해줘", "1번째 줄을 지워줘", "한번 확인해줘"]) assert.deepEqual(h(t), ["add:" + t], t);
-  for (const t of ["실행", "실행.", "실행해!", "전송", "싫은 해.", "실 ing", "7은 해"]) assert.deepEqual(h(t, true), ["send"], t); assert.deepEqual(h("취소."), ["clear"]); assert.deepEqual(h("그만"), ["rest"]); for (const t of ["음성 꺼 줘.", "음성", "음섬 거", "마이크거죠", "음성 종료"]) assert.deepEqual(h(t), ["off"], t); for (const t of ["마이크", "음성 인식 화면을 고쳐줘", "음성 꺼짐 표시를 고쳐줘"]) assert.deepEqual(h(t), ["add:" + t], t);
+  assert.deepEqual(h("2번 항목을 고쳐줘.", true), ["add:2번 항목을 고쳐줘."], "chosen already: a number in the text stays in the text"); for (const t of ["이번 주 배포를 정리해줘", "1번째 줄을 지워줘", "한번 확인해줘", "3분 안에 끝나게 고쳐줘", "1개 지워줘"]) assert.deepEqual(h(t), ["add:" + t], t);
+  for (const t of ["실행", "실행.", "실행해!", "전송", "싫은 해.", "실 ing", "7은 해", "실행해줘", "시행", "신랭", "진행", "식행", "씰행", "일행", "설행", "신뢰", "전환"]) assert.deepEqual(h(t, true), ["send"], t); for (const t of ["실패", "실제", "실험", "시험", "신청", "설정", "시작", "전체", "전달", "저장해", "여행", "은행"]) assert.deepEqual(h(t, true), ["add:" + t], t); assert.deepEqual(h("취소."), ["clear"]); assert.deepEqual(h("그만"), ["rest"]); for (const t of ["음성 꺼 줘.", "음성", "음섬 거", "마이크거죠", "음성 종료"]) assert.deepEqual(h(t), ["off"], t); for (const t of ["마이크", "음성 인식 화면을 고쳐줘", "음성 꺼짐 표시를 고쳐줘"]) assert.deepEqual(h(t), ["add:" + t], t);
 });
 
 test("실행 inside a sentence never sends it; right after its end it does", async () => {
   const { heard } = await voiceModule(), h = (t) => acts(heard({ text: t }, true));
-  for (const t of ["내일 오전까지 테스트 실행 결과를 정리해줘.", "빌드하고, 실행해줘", "전부 다 실행해줘", "테스트를 실행", "서버를 실행해", "실행 파일을 지워줘", "취소 버튼을 고쳐줘", "작업 현황 화면을 고쳐줘", "실행해줘", "보내줘", "지워줘", "취소해줘"]) assert.deepEqual(h(t), ["add:" + t], t);
-  assert.deepEqual(h("오류가 나오게 해줘 실행."), ["add:오류가 나오게 해줘", "send"]); assert.deepEqual(h("정리해 주세요. 실행해."), ["add:정리해 주세요.", "send"]);
-  for (const was of ["테스트를", "빌드하고.", "테스트를 다시"]) assert.deepEqual(acts(heard({ text: "실행해" }, true, was)), ["add:실행해"], was); assert.deepEqual(acts(heard({ text: "실행해" }, true, "고쳐줘")), ["send"]); assert.deepEqual(acts(heard({ text: "취소" }, true, "테스트를")), ["clear"]);
+  for (const t of ["내일 오전까지 테스트 실행 결과를 정리해줘.", "빌드하고, 실행해줘", "전부 다 실행해줘", "테스트를 실행", "서버를 실행해", "실행 파일을 지워줘", "취소 버튼을 고쳐줘", "작업 현황 화면을 고쳐줘", "고쳐줘. 실패", "보내줘", "지워줘", "취소해줘"]) assert.deepEqual(h(t), ["add:" + t], t);
+  assert.deepEqual(h("오류가 나오게 해줘 실행."), ["add:오류가 나오게 해줘", "send"]); for (const t of ["실행해.", "실은해", "시행", "실행해줘"]) assert.deepEqual(h("정리해 주세요. " + t), ["add:정리해 주세요.", "send"], t);
+  for (const was of ["테스트를", "빌드하고.", "테스트를 다시"]) assert.deepEqual(acts(heard({ text: "실행해" }, true, was)), ["add:실행해"], was); assert.deepEqual(acts(heard({ text: "실행" }, true, "테스트를")), ["send"], "the bare word always"); assert.deepEqual(acts(heard({ text: "실행해" }, true, "고쳐줘")), ["send"]); assert.deepEqual(acts(heard({ text: "취소" }, true, "테스트를")), ["clear"]);
   for (const t of ["", "  ", ".", "음", "네."]) assert.deepEqual(h(t), [], JSON.stringify(t));
 });
 
@@ -82,7 +83,7 @@ test("MAIN and the band show it: a button when off; the state, the numbers and t
   const w = await world(); try { w.SHARED.set("hansol.mzCarrier", { sys: "app:Alpha" }); w.SHARED.set("hansol.mzScreen", "carrier"); const draw = async () => { w.LOG.on = []; await w.run(0.5); const e = w.LOG.on; w.LOG.on = null; return e; }, text = (e) => e.flatMap((r) => r.text).join("\n");
     let e = await draw(); assert.ok(e.find((r) => r.id === "mz-cv-mic").click); assert.match(text(e), /음성 켜기/); assert.ok(!e.some((r) => r.id === "mz-cv-no-0"));
     w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait" }); e = await draw(); assert.match(text(e), /"모세스" 대기/); assert.deepEqual([0, 1].map((i) => e.find((r) => r.id === `mz-cv-no-${i}`).text[0]), ["1번", "2번"]);
-    w.SHARED.set("hansol.mzVoice", { on: true, mode: "listen" }); assert.match(text(await draw()), /듣는 중[\s\S]*실행/); w.SHARED.set("hansol.mzVoice", { on: false, err: "마이크 없음" }); assert.match(text(await draw()), /마이크 없음/);
+    w.SHARED.set("hansol.mzVoice", { on: true, mode: "listen" }); assert.match(text(await draw()), /듣는 중[\s\S]*실행/); w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait", miss: "무세" }); assert.match(text(await draw()), /들은 말: 무세/); w.SHARED.set("hansol.mzVoice", { on: true, mode: "wait", quiet: true }); assert.match(text(await draw()), /들린 소리 없음/); w.SHARED.set("hansol.mzVoice", { on: false, err: "마이크 없음" }); assert.match(text(await draw()), /마이크 없음/);
     const x = { members: () => [], states: [], caret: () => "", sw: null, win: null }; w.LOG.on = []; w.part.mzBand(w.list, x); assert.ok(w.LOG.on.find((r) => r.id === "mz-voice").click); w.LOG.on = null; assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
 });
