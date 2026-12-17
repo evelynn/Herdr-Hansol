@@ -26,6 +26,13 @@ const OFF = /^(음[성섬]|(음[성섬]|마이크)(꺼|거|끄기|종료)(줘|�
 const KNUM = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9, 십: 10 }, num = (t) => KNUM[t] ?? Number(t);
 const PICK = /^(?:(\d{1,2})(?:번|본|바|버|en)|([일삼사오육칠팔구십]|이(?=번(?:작업|공간|기함|으로|을)*(?:열|선택|이동)))번|(일)본(?=작업|공간|열|선택))(작업공간|작업공|작업|공간|기함)?(으로|에|을)?(열어|열기|선택|이동)?(해|해줘|줘)?(이요|요)?$/;
 const PICK_FREE = /^(?:(\d{1,2})(?:번|본|분|반|벌|범|버|바|en|은|안)?|([일이삼사오육칠팔구십])(?:번|본|분|반|벌|범|버)|([일삼사육칠팔구십])|(하나|첫번|한번)|(둘|두번)|(셋|세번)|(넷|네번)|(다섯번?))(?:째)?(?:이요|요|에|으로|을|작업|공간|기함|열어|열기|선택|이동|해|줘|주세요)*$/; // #134 user: "번호만 맞으면 됨". While none is named yet: whatever is only a number
+// #137 user: the numbers in English (원 · 투 · 쓰리; "2번에" was heard as "이번에"). As the recognizer writes each (measured); the first of a line is what is said and shown to be said.
+const EN = ["원 one", "투 two 툴", "쓰리 three 스리 수리 3리 그리 트리 드리", "포 four 보", "파이브 five 바이브 5이브", "식스 six 싱스", "세븐 seven 세분", "에잇 eight 에이트", "나인 nine 9인", "텐 ten"].map((l) => l.split(" "));
+const TAIL = "(?:번|본)?(?:이요|요|에|으로|을|작업|공간|기함|열어|열기|선택|이동|해|줘|주세요)*", EN_ALONE = EN.map((l) => new RegExp(`^(?:${l.join("|")})${TAIL}$`)), EN_SURE = EN.map((l) => new RegExp(`^(?:${l[0]}|${l[1]})번?(?:이요|요)?$`));
+export const numSay = (i) => (EN[i - 1]?.[0] ?? i) + "번", numShow = (i) => EN[i - 1]?.[1].toUpperCase() ?? String(i);
+const COUNT = "(?!\\s*(?:번|페이지|개|건|분|초|시|일|월|년|차|단계|줄|칸|명|회|행|열|장|가지|층|주|대|배|단위|퍼센트|%))", EN_AND = new RegExp(`^\\s*(?:(\\d{1,2})(?=\\s)|(${EN.map((l) => l[0] + "|" + l[1]).join("|")}|스리|스릴)번?)(?=[\\s,.])[\\s,.]*${COUNT}(.+)$`, "is");
+/** The number a whole sentence is, or null. chosen: one is named already, so only a clear one counts. */
+const numberIn = (b, chosen) => { const i = (chosen ? EN_SURE : EN_ALONE).findIndex((r) => r.test(b)); if (i >= 0) return i + 1; const p = PICK.exec(b); if (p) return num(p[1] ?? p[2] ?? p[3]); const n = chosen ? null : PICK_FREE.exec(b), z = chosen ? null : /^\D{1,4}(\d{1,2})$/.exec(b); return z ? Number(z[1]) /* "번호 2" heard as "고노2" */ : !n ? null : n[1] ? Number(n[1]) : n[2] || n[3] ? KNUM[n[2] ?? n[3]] : [4, 5, 6, 7, 8].findIndex((k) => n[k]) + 1; };
 const HALF = /(을|를|고|서|까지|다시)[\s.,!?]*$/; // a text that stops in the middle of a sentence: "테스트를" "실행해" goes on with it
 const PICK_AND = /^\s*(\d{1,2}|[일삼사오육칠팔구십])\s*번(?!째)[\s,.]+(.+)$/s; // ("이번 주 배포…" is no number: 이 only alone)
 const THEN_SEND = /^(.*(?:줘|세요|[.!?]))\s*([^.!?]+)[\s.!]*$/s;
@@ -33,18 +40,21 @@ const THEN_SEND = /^(.*(?:줘|세요|[.!?]))\s*([^.!?]+)[\s.!]*$/s;
 /** One sentence -> what to do, in order: [{ act: open | pick | add | send | clear | status | rest | off, i, text }].
  *  e: { wake: it began with "모세스" (text: the rest of it), text }; chosen: a work space has been named since it was called, or since the last order; was: the text so far. */
 export function heard(e, chosen = false, was = "") {
-  const text = String(e?.text ?? "").replace(/\s+/g, " ").trim(), b = bare(text), more = /[가-힣a-z0-9]/.test(b) && (b.length > 1 || (!chosen && PICK_FREE.test(b))) ? meaning(text, b, chosen, was) : [];
+  const text = String(e?.text ?? "").replace(/\s+/g, " ").trim(), b = bare(text), more = /[가-힣a-z0-9]/.test(b) && (b.length > 1 || numberIn(b, chosen) != null) ? meaning(text, b, chosen, was) : [];
   return e?.wake ? [{ act: "open", more: more.length > 0 }, ...more] : more;
 }
 function meaning(text, b, chosen, was) {
-  const act = ACT.get(b) ?? (likeSend(text) ? "send" : null), n = chosen ? null : PICK_FREE.exec(b); if (act && !(act === "send" && /[해줘자]$/.test(b) && HALF.test(was))) return [{ act }];
-  if (n) return [{ act: "pick", i: n[1] ? Number(n[1]) : n[2] || n[3] ? KNUM[n[2] ?? n[3]] : [4, 5, 6, 7, 8].findIndex((k) => n[k]) + 1 }];
+  const act = ACT.get(b) ?? (likeSend(text) ? "send" : null), n = numberIn(b, chosen); if (act && !(act === "send" && /[해줘자]$/.test(b) && HALF.test(was))) return [{ act }];
+  if (n != null) return [{ act: "pick", i: n }];
   if (OFF.test(b)) return [{ act: "off" }];
-  const p = PICK.exec(b); if (p) return [{ act: "pick", i: num(p[1] ?? p[2] ?? p[3]) }];
+  const en = chosen ? null : EN_AND.exec(text); if (en) return [{ act: "pick", i: en[1] ? Number(en[1]) : EN.findIndex((l) => l.includes(en[2].toLowerCase()) || (l[0] === "쓰리" && en[2] === "스릴")) + 1 }, ...heard({ text: en[3] }, true)];
   const q = chosen ? null : PICK_AND.exec(text); if (q) return [{ act: "pick", i: num(q[1]) }, ...heard({ text: q[2] }, true)];
   const s = THEN_SEND.exec(text), body = s && (ACT.get(bare(s[2])) === "send" || likeSend(s[2])) ? s[1].trim() : ""; if (bare(body)) return [{ act: "add", text: body }, { act: "send" }];
   return [{ act: "add", text }];
 }
+
+/** #138 user: "음성으로 전달받은 명령은 해석해서 처리". Goes after an order given by voice. */
+export const HEARD_NOTE = " (음성으로 받아 적은 지령. 잘못 적힌 낱말은 문맥으로 해석해 처리하고, 뜻이 갈리면 먼저 확인)";
 
 // ---- what is said
 /** A text for the voice: no markdown, links, paths' slashes or marks read out; its first SAY_MAX letters. */
@@ -56,7 +66,7 @@ export function plainTalk(t) {
 export function statusText(rows) {
   const busy = rows.map((r, i) => ({ ...r, i: i + 1 })).filter((r) => r.open || r.ask), sum = (k) => rows.reduce((n, r) => n + r[k], 0);
   if (!busy.length) return "진행 중인 지령이 없습니다.";
-  return `진행 중 ${sum("open")}건, 결정 필요 ${sum("ask")}건입니다. ` + busy.map((r) => `${r.i}번 ${r.title}, ${[r.open && `진행 ${r.open}건`, r.ask && `결정 필요 ${r.ask}건`].filter(Boolean).join(", ")}.`).join(" ");
+  return `진행 중 ${sum("open")}건, 결정 필요 ${sum("ask")}건입니다. ` + busy.map((r) => `${numSay(r.i)} ${r.title}, ${[r.open && `진행 ${r.open}건`, r.ask && `결정 필요 ${r.ask}건`].filter(Boolean).join(", ")}.`).join(" ");
 }
 
 // ---- the link to py/voice.py (the office copy's timer alone: mosses.js mzVoice)

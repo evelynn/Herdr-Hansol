@@ -24,7 +24,7 @@ import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
 import { orderPlan, sendFailed, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, LONG_ORDER } from "./mz-command.js";
 import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, orderWord, orderLine, nosText, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, reportOrders, reportOf, orderDone, undelivered, standOf, STAND, asksPerson, ackOrders, nextOrderNo, markOrder, orderView, planText, sentMark, enterOut, lastSentSys, clampBox } from "./mz-report.js";
 import { deliverTick, joined, launchLost, roleDue } from "./mz-deliver.js";
-import { heard, statusText, voiceAway, voiceLook, voiceNow, voiceOff, voiceRest, voiceSay, voiceToggle } from "./mz-voice.js";
+import { HEARD_NOTE, heard, numSay, numShow, statusText, voiceAway, voiceLook, voiceNow, voiceOff, voiceRest, voiceSay, voiceToggle } from "./mz-voice.js";
 import { endAgent } from "./actions.js";
 import { watchDraw } from "./ui-log.js";
 
@@ -834,13 +834,13 @@ export class MossesPart {
     const show = () => { if (shared("hansol.view") === "board") { setShared("hansol.view.at", Date.now()); setShared("hansol.view", "office"); } if (!carrierOn()) openMain(); };
     for (const e of got.events) for (const a of heard(e, !e.wake && chosen(), box())) { v.heardAt = now;
       if (a.act === "open") { show(); v.picked = false; v.sys0 = sysNow(); v.draft = box(); if (!a.more) voiceSay("네"); }
-      if (a.act === "pick") { const s = systems[a.i - 1]; if (s) { show(); openCarrier(s.key); v.picked = true; voiceSay(`${a.i}번 ${s.title}`); } else voiceSay(`${a.i}번은 없습니다. ${systems.length}번까지 있습니다.`); }
+      if (a.act === "pick") { const s = systems[a.i - 1]; if (s) { show(); openCarrier(s.key); v.picked = true; voiceSay(`${numSay(a.i)} ${s.title}`); } else voiceSay(`${numSay(a.i)}은 없습니다. ${numSay(systems.length)}까지 있습니다.`); }
       if (a.act === "add") { show(); const was = box(); this.mzOrderIn?.set_value(was ? `${was} ${a.text}` : a.text); }
       if (a.act === "clear") { const was = box(); this.mzOrderIn?.set_value(""); v.draft = ""; voiceSay(was ? "지웠습니다." : "지울 내용이 없습니다."); }
       if (a.act === "send") { const i = systems.findIndex((s) => s.key === sysNow()), s = systems[i], t = Date.now();
-        if (!box()) voiceSay("보낼 내용이 없습니다."); else if (!chosen() || !s) voiceSay("몇 번으로 보낼지 말해 주세요.");
+        if (!box()) voiceSay("보낼 내용이 없습니다."); else if (!chosen() || !s) voiceSay("원번, 투번처럼 번호를 말해 주세요.");
         else if (v.draft && box().startsWith(v.draft)) { v.draft = ""; voiceSay("전에 적어 둔 글이 있습니다. 함께 보내려면 실행, 지우려면 취소."); }
-        else { this.mzOrderFleet(s, cx, this.mzOrderIn); if (this.mzCmdErr?.at >= t) voiceSay(this.mzCmdErr.text); else { v.picked = false; v.sys0 = sysNow(); v.sent.push({ key: s.key, at: t }); voiceSay(`${i + 1}번 ${s.title}에 보냅니다.`); } } }
+        else { this.mzOrderFleet(s, cx, this.mzOrderIn, box() + HEARD_NOTE); if (this.mzCmdErr?.at >= t) voiceSay(this.mzCmdErr.text); else { v.picked = false; v.sys0 = sysNow(); v.sent.push({ key: s.key, at: t }); voiceSay(`${numSay(i + 1)} ${s.title}에 보냅니다.`); } } }
       if (a.act === "status") { const asks = this.mzAsks(systems); voiceSay(statusText(systems.map((s) => ({ title: s.title, open: (this.mz.lines?.[s.key] ?? []).filter((o) => !sentMark(o)?.bad).length, ask: asks.filter((q) => q.s.key === s.key).length })))); }
       if (a.act === "rest") { voiceSay("대기합니다."); voiceRest(); }
       if (a.act === "off") { await voiceOff(); return; } }
@@ -1131,7 +1131,7 @@ export class MossesPart {
       return v_flex().id(`mz-cv-p-${i}`).flex_none().px(10).py(7).gap(5).rounded(R_IN).border(1).border_color(on ? NEON : l.ask ? amber + "66" : "#00000000").bg(on ? NEON + "14" : "#00000000").cursor_pointer().hover((e) => e.bg(NEON + "0f"))
         .on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); put({ sys: s.key }); c2.notify(); })
         .child(h_flex().gap(8).items_center().child(div().flex_none().w(8).h(8).rounded(4).bg(ST_C[l.state]))
-          .when(!!vo.on, (e) => e.child(div().id(`mz-cv-no-${i}`).flex_none().text_size(13).font_weight(700).font_family(MONO).text_color(NEON).child(`${i + 1}번`))) // (its number by voice)
+          .when(!!vo.on, (e) => e.child(div().id(`mz-cv-no-${i}`).flex_none().text_size(13).font_weight(700).font_family(MONO).text_color(NEON).child(numShow(i + 1)))) // (its number by voice)
           .child(div().flex_none().max_w(150).truncate().text_size(13).font_weight(700).font_family(KO).text_color(tn("#f2f7fd")).child(String(s.title))).child(badge).child(div().flex_1())
           .child(div().flex_none().text_size(10.5).font_family(MONO).text_color(tn("#8fb4d8")).child(`진행 ${l.view.open.filter((o) => !sentMark(o)?.bad).length}`)).when(l.unread > 0, (e) => e.child(cap(`보고서 ${l.unread}`, FLAG_C))))
         .when(dots.length > 0, (e) => e.child(h_flex().pl(16).flex_wrap().gap(8).items_center().children(dots))); };
@@ -1165,7 +1165,7 @@ export class MossesPart {
         (c2) => ask("end", c2, () => { const f = flag; setFlag(cur, null); endAgent(run, f, true).then((r) => { if (!r?.ok) notify({ title: "기함 해산 실패", body: String(r?.error ?? "").slice(0, 120) }); }); this.mzLog(`기함 해산 · ${nameOf(f)}`, ROSE); }))) : null;
     const typed = (() => { try { return String(this.mzOrderIn?.value() ?? ""); } catch { return ""; } })();
     const voiceRow = h_flex().id("mz-cv-voice").flex_none().h(20).gap(8).items_center()
-      .children(vo.on ? [cutTag(vo.speaking ? "말하는 중" : VOICE_WORD[vo.mode] ?? "켜는 중", vo.mode === "listen" && !vo.speaking ? NEON : tn("#8fb4d8"), 17), cap(vo.err ?? (vo.quiet ? "아직 들린 소리 없음" : vo.miss ? `들은 말: ${vo.miss}` : vo.mode === "start" ? "준비 중" : vo.mode === "wait" ? "\"모세스\"라고 부르면 시작" : "번호 → 지령 → \"실행\" · 취소 · 현황 · 그만"), vo.err ? ROSE : tn("#8fb4d8")).id("mz-cv-heard").tooltip(tipText("쓰는 마이크", vo.mic ?? "확인 중"))] : vo.err ? [cap(vo.err, ROSE)] : [])
+      .children(vo.on ? [cutTag(vo.speaking ? "말하는 중" : VOICE_WORD[vo.mode] ?? "켜는 중", vo.mode === "listen" && !vo.speaking ? NEON : tn("#8fb4d8"), 17), cap(vo.err ?? (vo.quiet ? "아직 들린 소리 없음" : vo.miss ? `들은 말: ${vo.miss}` : vo.mode === "start" ? "준비 중" : vo.mode === "wait" ? "\"모세스\"라고 부르면 시작" : "원번·투번 → 지령 → \"실행\" · 취소 · 현황 · 그만"), vo.err ? ROSE : tn("#8fb4d8")).id("mz-cv-heard").tooltip(tipText("쓰는 마이크", vo.mic ?? "확인 중"))] : vo.err ? [cap(vo.err, ROSE)] : [])
       .child(div().flex_1()).child(chipBtn("mz-cv-mic", vo.on ? "음성 끄기" : "음성 켜기", NEON, "Ctrl+Shift+M", () => voiceToggle()));
     const input = v_flex().flex_none().w_full().gap(6).child(voiceRow)
       .child(div().id("mz-cv-in").w_full().px(10).py(6).rounded(R_IN).border(1).border_color(NEON + "66").bg(tn("#050914b0")).text_size(13.5).font_family(KO).on_mouse_down("left", stop)
