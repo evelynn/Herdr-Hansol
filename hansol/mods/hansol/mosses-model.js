@@ -458,7 +458,7 @@ export function bandNeed(f, { nRep = 0, chips = [], linked = "00", sw = false, w
   const tw = (s, size) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? size : ch === " " ? size * 0.32 : size * 0.68), 0), tab = (s, n = 0, c = 8) => 2 * c + 8 + tw(s, 11) + (n ? 5 + tw(n, 11) : 0);
   const tabs = 8 + tab("CLUSTER") + 6 + 5 + 6 + tab("MAIN", 0, 9) + 6 + tab("REPORT", nRep, 9); // (CLUSTER | MAIN REPORT: the rule between, the two menus framed)
   const counts = chips.reduce((n, [word, count, caret]) => n + 31 + tw(count, 13) + (f.words ? 7 + tw(word, 11) : 0) + (caret ? 17 : 0), 0) + 6 * Math.max(0, chips.length - 1);
-  const parts = [22, tw("MOSSES", 15), tabs, 1, counts, 6 + (f.link ? 6 + tw(`Linked · ${linked}`, 10.5) : 0), ...(sw ? [143] : []), 32 + tw("Color", 10.5), 40, ...(win ? [124] : [])];
+  const parts = [22, tw("MOSSES", 15), tabs, 1, counts, 6 + (f.link ? 6 + tw(`Linked · ${linked}`, 10.5) : 0), ...(sw ? [143] : []), 32 + tw("Color", 10.5), 40, 40, ...(win ? [124] : [])];
   return 54 + parts.reduce((a, b) => a + b, 0) + 12 * (parts.length - 1);
 }
 /** The fit for a band w wide (the words from 1500 at most, as before); the last one when none is narrow enough. Always the same object for the same fit. */

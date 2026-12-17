@@ -17,6 +17,7 @@ import { OfficePart, GUILD, MOSSES } from "./office.js";
 import { isMz, appear, tn, mzTheme } from "./mz-ui.js";
 import { THEMES, themeFor, toneOf, tipText } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
+import { voiceInit, voiceToggle } from "./mz-voice.js";
 import { flushUi, watchDraw } from "./ui-log.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
 import { ChatPart } from "./chat.js";
@@ -69,6 +70,7 @@ class AgentHud extends View {
     if (role !== "band") cx.timer.every(30000, (cx) => cx.notify());
     if (role === "office") this.mzStartTimer(cx); // 2026-11-26 the MOSSES layout's clock (mosses.js): from init, so it runs whether or not a draw happens
     if (role === "office") cx.timer.every(2000, (cx) => this.mzKeep(cx)); // 2026-12-17 (#106) flagships, orders, reports and approvals, whatever is drawn (mosses.js)
+    if (role === "office") { voiceInit(); cx.timer.every(400, (cx) => cx.spawn((c2) => this.mzVoice(c2))); } // 2026-12-17 (#129) orders by voice (mz-voice.js): off till asked for
     if (role === "office") cx.timer.every(5000, (cx) => this.mzDeliver(cx)); // 2026-12-16 the orders not known to have arrived: looked at, sent again (mz-deliver.js)
     // "hansol.chat-next" (keys.json or herdr-app do): the conversation of whoever needs you first.
     // "hansol.demo": switch the made-up agents on / off (shared "hansol.demo").
@@ -77,6 +79,7 @@ class AgentHud extends View {
       for (;;) {
         const command = await nextCommand();
         if (await this.reviewCommand(command)) continue; // ★61-1 select / plate / stop / launch[:target] (room.js): review pictures without clicks
+        if (command === "voice") { voiceToggle(); continue; } // 2026-12-17 (#129) keys.json ctrl-shift-m
         if (command === "demo") { setShared("hansol.demo", !this.demo()); continue; }
         if (command === "close") { this.popCloseAll(); setShared("hansol.close", { at: Date.now() }); if (shared("hansol.inboxOpen")?.on) setShared("hansol.inboxOpen", { on: false, at: Date.now() }); this.closeInboxWin?.(); continue; } // closes the side panel (and the inbox window: 8th Y2) (for the review pictures)
         if (command === "popclose") { this.popCloseAll(); if (shared("hansol.inboxOpen")?.on) setShared("hansol.inboxOpen", { on: false, at: Date.now() }); this.closeInboxWin?.(); continue; } // 33b U4 (27-U4, review): closes only the inbox window and the popups (feed / usage / chip); the right window stays (hansol.close closes it too)
