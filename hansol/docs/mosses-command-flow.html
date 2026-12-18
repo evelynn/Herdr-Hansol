@@ -1,0 +1,1717 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>명령에서 Atlas 협업까지</title>
+<style>
+  :root {
+    --bg: #060b16;
+    --panel: #0a1323;
+    --panel-inner: #07101e;
+    --head: #0c182b;
+    --text: #e8f0fa;
+    --muted: #8fa4bf;
+    --line: #8fb4d84d;
+    --divider: #8fb4d833;
+    --neon: #56d3ea;
+    --neon-fill: #56d3ea1c;
+    --reply: #7dd3fc;
+    --pink: #ff7ad9;
+    --pink-fill: #ff7ad914;
+    --amber: #ffb547;
+    --amber-fill: #ffb54718;
+    --font-ui: "Malgun Gothic", "Segoe UI", sans-serif;
+    --font-code: Consolas, monospace;
+    --chamfer-node: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --chamfer-tag: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.48;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100vh;
+    background-image:
+      radial-gradient(circle at 14% 8%, #56d3ea12 0%, transparent 42%),
+      radial-gradient(circle at 86% 18%, #ff7ad90a 0%, transparent 38%);
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 100vh;
+    max-width: 1920px;
+    margin: 0 auto;
+    padding: 10px 14px;
+  }
+
+  /* Header */
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    background: var(--head);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 16px;
+  }
+
+  .title-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .title-wrap h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+
+  .guide {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .legend-swatch {
+    width: 34px;
+    height: 12px;
+    flex: 0 0 auto;
+    display: block;
+  }
+
+  /* Main Workspace: default medium desktop (1366x768) = Flow top + Detail bottom */
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .flow-panel {
+    background: var(--panel);
+    background-image:
+      linear-gradient(to right, #8fb4d808 1px, transparent 1px),
+      linear-gradient(to bottom, #8fb4d808 1px, transparent 1px);
+    background-size: 28px 28px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .flow-stage-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 1420px;
+  }
+
+  .flow-edges,
+  .flow-labels {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .flow-edges {
+    z-index: 1;
+  }
+
+  .flow-labels {
+    z-index: 3;
+  }
+
+  /* 5-Column U-Turn + Top Side Lane Grid */
+  .flow-grid {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-rows: auto auto auto;
+    column-gap: 92px;
+    row-gap: 38px;
+    align-items: center;
+  }
+
+  .cell-ask {
+    grid-column: 3 / 5;
+    grid-row: 1;
+    justify-self: center;
+    width: 248px;
+    max-width: 100%;
+  }
+
+  .cell-user-stack {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .cell-mosses {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .cell-flagship {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .cell-crew {
+    grid-column: 4;
+    grid-row: 2;
+  }
+
+  .cell-atlas {
+    grid-column: 5;
+    grid-row: 2;
+  }
+
+  .cell-verify {
+    grid-column: 4;
+    grid-row: 3;
+  }
+
+  .cell-review {
+    grid-column: 3;
+    grid-row: 3;
+  }
+
+  .cell-report {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  /* Chamfered Stage Node */
+  .node-slot {
+    position: relative;
+    width: 100%;
+  }
+
+  .node-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 2;
+  }
+
+  .stage-node {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px 9px 13px;
+    border: 0;
+    margin: 0;
+    background: #0c172b;
+    color: var(--text);
+    font-family: var(--font-ui);
+    text-align: left;
+    cursor: pointer;
+    clip-path: var(--chamfer-node);
+    transition: background-color 140ms ease, transform 140ms ease;
+  }
+
+  .stage-node:hover {
+    background: #10203a;
+  }
+
+  .stage-node:focus-visible {
+    outline: 2px solid var(--neon);
+    outline-offset: 3px;
+  }
+
+  .stage-node.is-flagship {
+    background: #11162c;
+  }
+
+  .stage-node.is-flagship:hover {
+    background: #171d38;
+  }
+
+  .stage-node.is-ask {
+    background: #161822;
+  }
+
+  .stage-node.is-ask:hover {
+    background: #1f202a;
+  }
+
+  .stage-node.is-atlas {
+    background: #091526;
+  }
+
+  .stage-node.is-atlas:hover {
+    background: #0d1f36;
+  }
+
+  .stage-node.is-selected {
+    background: var(--neon-fill);
+  }
+
+  .stage-node.is-selected.is-ask {
+    background: #56d3ea1c;
+  }
+
+  .node-group {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.02em;
+    padding: 1px 7px;
+    background: #8fb4d822;
+    color: var(--muted);
+    clip-path: var(--chamfer-tag);
+  }
+
+  .stage-node.is-flagship .node-group {
+    background: var(--pink-fill);
+    color: var(--pink);
+  }
+
+  .stage-node.is-atlas .node-group {
+    background: #56d3ea1a;
+    color: var(--neon);
+  }
+
+  .stage-node.is-selected .node-group {
+    background: #56d3ea2b;
+    color: var(--neon);
+  }
+
+  .stage-node.is-selected.is-flagship .node-group {
+    background: #ff7ad928;
+    color: var(--pink);
+  }
+
+  .node-title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.28;
+    color: var(--text);
+    word-break: keep-all;
+  }
+
+  .stage-node.is-ask .node-title {
+    color: var(--amber);
+  }
+
+  .stage-node.is-selected .node-title {
+    color: #f4fbff;
+  }
+
+  .node-sub {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--muted);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .stage-node.is-selected .node-sub {
+    color: #c5dcf0;
+  }
+
+  /* Selected neon pulse */
+  @keyframes neon-pulse {
+    0%, 100% { opacity: 0.20; }
+    50% { opacity: 0.42; }
+  }
+
+  .node-slot.is-selected .frame-outer {
+    animation: neon-pulse 2.4s ease-in-out infinite;
+  }
+
+  /* Detail Panel */
+  .detail-panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .detail-head {
+    background: var(--head);
+    border-bottom: 1px solid var(--divider);
+    padding: 9px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+  }
+
+  .detail-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 9px;
+    background: #56d3ea22;
+    color: var(--neon);
+    clip-path: var(--chamfer-tag);
+    white-space: nowrap;
+  }
+
+  .detail-badge.is-flagship {
+    background: #ff7ad926;
+    color: var(--pink);
+  }
+
+  .detail-badge.is-ask {
+    background: var(--amber-fill);
+    color: var(--amber);
+  }
+
+  .detail-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .detail-title.is-ask {
+    color: var(--amber);
+  }
+
+  .detail-sub {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  .detail-body {
+    padding: 10px 14px 12px;
+    display: grid;
+    grid-template-columns: 1.48fr 1.38fr 1.02fr 0.62fr;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .detail-card {
+    background: var(--panel-inner);
+    border: 1px solid var(--divider);
+    border-radius: 6px;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .detail-card h3 {
+    margin: 0;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--divider);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--neon);
+    letter-spacing: 0.01em;
+  }
+
+  .detail-card ul {
+    margin: 0;
+    padding: 0 0 0 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 14px;
+    line-height: 1.44;
+    color: var(--text);
+  }
+
+  .detail-card li {
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+
+  .detail-card li::marker {
+    color: var(--neon);
+  }
+
+  code {
+    font-family: var(--font-code);
+    font-size: 0.92em;
+    background: #10203a;
+    color: #b8e8f8;
+    border: 1px solid #8fb4d82e;
+    border-radius: 3px;
+    padding: 0 4px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* Footer Sources */
+  .sources-bar {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+  }
+
+  .sources-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .sources-list {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .sources-list li {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    background: #0d1a30;
+    clip-path: var(--chamfer-tag);
+    border: 0;
+  }
+
+  .sources-list code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 12.5px;
+    color: #b7d0ea;
+  }
+
+  /* Wide Desktop (1920x1080): Flowchart LEFT + Detail RIGHT */
+  @media (min-width: 1640px) {
+    .app {
+      padding: 14px 18px;
+      gap: 12px;
+      height: 100vh;
+    }
+
+    .top-bar {
+      padding: 11px 18px;
+    }
+
+    .title-wrap h1 {
+      font-size: 20px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 480px;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .flow-panel {
+      padding: 22px 26px;
+    }
+
+    .flow-grid {
+      column-gap: 102px;
+      row-gap: 54px;
+    }
+
+    .cell-user-stack {
+      gap: 16px;
+    }
+
+    .cell-ask {
+      width: 270px;
+    }
+
+    .stage-node {
+      padding: 11px 14px 12px 15px;
+      gap: 5px;
+    }
+
+    .node-title {
+      font-size: 15.5px;
+    }
+
+    .node-sub {
+      font-size: 12.5px;
+    }
+
+    .detail-head {
+      padding: 13px 18px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .detail-title {
+      font-size: 18px;
+    }
+
+    .detail-body {
+      grid-template-columns: 1fr;
+      align-content: start;
+      padding: 14px 16px;
+      gap: 12px;
+    }
+
+    .detail-card {
+      padding: 11px 14px;
+    }
+
+    .detail-card ul {
+      font-size: 14.5px;
+      gap: 6px;
+    }
+  }
+
+  /* Compact desktop / small laptop (900px - 1180px) */
+  @media (max-width: 1180px) and (min-width: 761px) {
+    .flow-grid {
+      column-gap: 58px;
+      row-gap: 32px;
+    }
+
+    .detail-body {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* Mobile (390px and narrow screens) */
+  @media (max-width: 760px) {
+    .app {
+      padding: 10px;
+      gap: 10px;
+    }
+
+    .top-bar {
+      padding: 10px 12px;
+      gap: 8px;
+    }
+
+    .title-wrap h1 {
+      font-size: 17px;
+    }
+
+    .legend {
+      gap: 8px 12px;
+    }
+
+    .flow-panel {
+      padding: 10px;
+      display: block;
+    }
+
+    .flow-edges,
+    .flow-labels {
+      display: none;
+    }
+
+    .flow-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cell-ask,
+    .cell-user-stack,
+    .cell-mosses,
+    .cell-flagship,
+    .cell-crew,
+    .cell-atlas,
+    .cell-verify,
+    .cell-review,
+    .cell-report {
+      width: 100%;
+    }
+
+    /* Logical vertical reading order on mobile */
+    .cell-user-stack { order: 1; gap: 8px; }
+    .cell-mosses     { order: 2; }
+    .cell-flagship   { order: 3; }
+    .cell-crew       { order: 4; }
+    .cell-atlas      { order: 5; }
+    .cell-verify     { order: 6; }
+    .cell-review     { order: 7; }
+    .cell-report     { order: 8; }
+    .cell-ask        { order: 9; }
+
+    .detail-head {
+      padding: 10px 12px;
+    }
+
+    .detail-body {
+      grid-template-columns: 1fr;
+      padding: 10px;
+      overflow-y: visible;
+    }
+
+    .sources-bar {
+      padding: 9px 12px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top-bar">
+    <div class="title-wrap">
+      <h1 id="page-title"></h1>
+      <p class="guide">단계를 누르면 자세히 보임</p>
+    </div>
+    <ul class="legend" aria-label="범례">
+      <li>
+        <svg class="legend-swatch" viewBox="0 0 34 12" aria-hidden="true">
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#56d3ea" stroke-width="4.5" opacity="0.18"/>
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#56d3ea" stroke-width="1.6"/>
+          <polygon points="33,6 25,2.5 26.8,6 25,9.5" fill="#56d3ea"/>
+        </svg>
+        <span>지령</span>
+      </li>
+      <li>
+        <svg class="legend-swatch" viewBox="0 0 34 12" aria-hidden="true">
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#7dd3fc" stroke-width="4.5" opacity="0.18"/>
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#7dd3fc" stroke-width="1.6"/>
+          <polygon points="33,6 25,2.5 26.8,6 25,9.5" fill="#7dd3fc"/>
+        </svg>
+        <span>회신</span>
+      </li>
+      <li>
+        <svg class="legend-swatch" viewBox="0 0 34 12" aria-hidden="true">
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#56d3ea" stroke-width="1.6" stroke-dasharray="5 3"/>
+          <polygon points="33,6 25,2.5 26.8,6 25,9.5" fill="#56d3ea"/>
+        </svg>
+        <span>Atlas 명시한 일만</span>
+      </li>
+      <li>
+        <svg class="legend-swatch" viewBox="0 0 34 12" aria-hidden="true">
+          <line x1="1" y1="6" x2="26" y2="6" stroke="#ffb547" stroke-width="1.6" stroke-dasharray="4 3"/>
+          <polygon points="33,6 25,2.5 26.8,6 25,9.5" fill="#ffb547"/>
+        </svg>
+        <span>결정 필요</span>
+      </li>
+    </ul>
+  </header>
+
+  <main class="workspace">
+    <section class="flow-panel" aria-label="흐름도">
+      <div class="flow-stage-wrap" id="flow-stage-wrap">
+        <svg class="flow-edges" id="flow-edges" aria-hidden="true"></svg>
+        <div class="flow-grid" id="flow-grid"></div>
+        <svg class="flow-labels" id="flow-labels" aria-hidden="true"></svg>
+      </div>
+    </section>
+
+    <section class="detail-panel" id="detail" aria-live="polite"></section>
+  </main>
+
+  <footer class="sources-bar">
+    <span class="sources-label">근거 문서</span>
+    <ul class="sources-list" id="sources-list"></ul>
+  </footer>
+</div>
+
+<script type="application/json" id="flow-data">
+{
+ "title": "명령에서 Atlas 협업까지",
+ "stages": [
+  {
+   "id": "voice",
+   "group": "사용자",
+   "title": "음성 지령",
+   "sub": "“모세스” → 번호 → 실행",
+   "do": [
+    "마이크 단추, MAIN 창 `음성 켜기`, Ctrl+Shift+M 으로 켬",
+    "“모세스”라고 부르면 짧은 신호음이 나고 MAIN 창이 열림",
+    "지령을 끝까지 말함. 쉬어 가며 말해도 이어서 적힘",
+    "“투번 실행” → 그 작업공간 기함에 전송. 번호는 MAIN 창의 줄 순서",
+    "보낸 지령 끝에 받아 적은 글이라는 안내(HEARD_NOTE)가 붙음"
+   ],
+   "files": [
+    "py/voice.py: 마이크 → VAD → SenseVoice. 이 PC 안에서만 처리",
+    "mz-voice.js: 말의 뜻(heard) / mosses.js mzVoice: MAIN 창과 같은 동작",
+    "~/.config/herdr-app/data/hansol-voice/ctl.json · state.json"
+   ],
+   "see": [
+    "짧은 신호음, 켠 직후 “듣기 시작”",
+    "MAIN 창 입력 칸에 받아 적은 글",
+    "“들은 말: …”(호출로 보지 않은 짧은 말)"
+   ],
+   "src": "mosses-voice.md"
+  },
+  {
+   "id": "mainwin",
+   "group": "사용자",
+   "title": "MAIN 창 입력",
+   "sub": "서랍에서 작업공간을 고르고 입력",
+   "do": [
+    "상단 MAIN 칸이나 메인시스템 그림을 누르면 오른쪽 서랍이 열림",
+    "작업공간 줄을 고르면 입력 칸(6~14줄)이 펼쳐짐",
+    "Enter 전송, Shift+Enter 줄바꿈",
+    "기함 없이 고른 위성에게 바로 보내는 직접 지시도 있음(번호 없음)"
+   ],
+   "files": [
+    "mosses.js mzCarrierView: MAIN 서랍",
+    "공유 값 hansol.mzOrders: 지령 기록"
+   ],
+   "see": [
+    "작업공간 줄: 상태 점, 이름, 기함 상태, 진행 n",
+    "지령 줄: #번호와 상태 한 단어"
+   ],
+   "src": "mosses-theme.md MAIN 서랍"
+  },
+  {
+   "id": "mosses",
+   "group": "메인시스템",
+   "title": "MOSSES 메인시스템",
+   "sub": "번호를 붙여 전달, 실패하면 다시 보냄",
+   "do": [
+    "지령마다 번호를 붙임. 모든 작업공간을 통틀어 하나씩 증가(nextOrderNo)",
+    "기함이 없으면 기함 출격: 새 탭에 claude를 띄우고 첫 지령을 실행 인자로 줌",
+    "기함이 있으면 [기함 지령 #번호] 본문을 hc send 로 보냄",
+    "도착은 받는 쪽 대화 기록으로 확인. 없으면 자동으로 다시 보냄(최대 3회, 모르면 보내지 않음)",
+    "기함과 담당 승무원을 합쳐 상태를 한 곳에서 판정(standOf)"
+   ],
+   "files": [
+    "main.js 5초 타이머 → mz-deliver.js mzDeliver, 지령별 sent 상태",
+    "common.js sendText → hc send (제한 600초)",
+    "py/order_check.py: 도착 확인",
+    "출격: claude --allowedTools=Bash(hc:*) --append-system-prompt-file flagship-role.md <첫 지령>"
+   ],
+   "see": [
+    "지령 전달 장면 2.8초: 메인시스템에서 기함으로 빛 하나",
+    "상태 한 단어: 보내는 중 · 보류 · 전달 실패 · 결정 필요 · 멈춤 · 기함 종료됨 · 진행",
+    "전달 실패 · 다시 보내는 중 (1/3)",
+    "행성 이름 아래 한 줄: #106 진행 · t68, t93 · 외 2건"
+   ],
+   "src": "mosses-fleet.md 4장 · mosses-theme.md 기함 지령"
+  },
+  {
+   "id": "flagship",
+   "group": "기함",
+   "title": "작업공간 기함",
+   "sub": "역할 글과 flag-gate 안내, 담당 기록, 승무원 우선 분배",
+   "do": [
+    "역할 글을 받음: 출격 때 시스템 프롬프트, 손으로 지정한 기함과 초기화 뒤에는 첫 지령에 붙음",
+    "flag-gate 가 지시마다 짧은 안내(번호, 담당 기록 명령, 승무원 상태)를 붙이고, 새 대화마다 역할과 증원 명령을 넣음. 막지 않고 안내만 함",
+    "착수 전 모호성 판단. 해석이 갈리면 질문 도구(AskUserQuestion)로 한 번에 물음",
+    "담당을 라벨로 기록하고 본 작업은 우선 승무원에게 맡김. 쉬는 승무원이 없으면 증원(작업공간당 최대 4명)",
+    "맡긴 뒤 기다리지 않고 차례를 끝내 다음 지령을 받음"
+   ],
+   "files": [
+    "hansol/mods/hansol/flagship-role.md",
+    "hansol/flag-gate/ (Claude Code mod)",
+    "hc label $HC_TERMINAL_ID mz.plan.<번호>=<self 또는 승무원 주소>",
+    "증원: hc run --bg … --append-system-prompt-file crew-role.md (상한 ADD_CAP 4)",
+    "지시: hc send <주소> \"<지시>\""
+   ],
+   "see": [
+    "배 외곽선: 작업 중 푸른 네온 회전, 결정 필요 호박 발광",
+    "담당 · 기함 직접 / 담당 · <승무원 주소>",
+    "머리 줄 기함 추가 n/4",
+    "기함 → 승무원 분홍 선과 작은 빛(1.25초)"
+   ],
+   "src": "flagship-role.md · mosses-fleet.md 3~4장 · mosses-theme.md"
+  },
+  {
+   "id": "crew",
+   "group": "승무원",
+   "title": "승무원 (Claude Code)",
+   "sub": "맡은 일의 결과와 그 확인",
+   "do": [
+    "기함이 준 목적 · 범위 · 완료 기준으로 일함",
+    "일하는 방법, 순서, 도구, 서브에이전트 사용은 승무원이 정함",
+    "범위를 바꿔야 하거나 다른 승무원과 파일이 겹치면 기함에게 물음",
+    "사용자가 Atlas 사용을 명시한 일은 Atlas Code 를 도구로 씀"
+   ],
+   "files": [
+    "hansol/mods/hansol/crew-role.md",
+    "기함 주소: hc get $HC_TERMINAL_ID --json 의 parent"
+   ],
+   "see": [
+    "AGENT STATUS 판: 지금 하는 일과 최근 3건",
+    "승인 대기면 메인시스템 “결정 필요”에 나옴"
+   ],
+   "src": "crew-role.md · mosses-fleet.md 3장"
+  },
+  {
+   "id": "atlas",
+   "group": "Atlas",
+   "title": "Atlas Code 협업",
+   "sub": "Atlas 사용을 명시한 일만. 흐름 러너가 실행",
+   "do": [
+    "승무원이 명세와 합격 기준을 쓰고 작업 파일(JSON)을 만듦",
+    "러너가 작업 브랜치 atlas-flow/<run_id> 에서 단계 실행: 테스트(tests) → 구현(impl) → 반례(probe)",
+    "판정은 명령으로: red(구현 전 실패), verify · gates(exit 0), 범위 검사, 반례 재현",
+    "실패하면 같은 세션 자동 수정 3회, 그다음 새 세션 1회",
+    "통과하면 WIP 커밋을 1개로 합쳐 원래 브랜치에 fast-forward",
+    "Atlas 결과는 검증 전 초안. Atlas 의 “완료” 보고는 근거로 쓰지 않음"
+   ],
+   "files": [
+    "python -X utf8 atlas_flow.py <task.json>",
+    "~/.atlas-delegate/flow-runs/<run_id>/ (상세 기록)",
+    "종료 코드: 0 완료 · 1 실패 · 2 환경 오류 · 3 판단 필요 · 4 범위 밖 변경"
+   ],
+   "see": [
+    "러너 요약 15줄 이내(FLOW <run_id> <결과>), 승무원이 읽음"
+   ],
+   "src": "atlas-delegate SKILL.md"
+  },
+  {
+   "id": "verify",
+   "group": "승무원",
+   "title": "승무원 검증 · 회신",
+   "sub": "합격 기준과 대조한 뒤 기함에 알림",
+   "do": [
+    "Atlas 에 맡긴 일은 러너가 반영한 뒤 하위 에이전트로 테스트와 합격 기준을 대조(항상). 보안 · 인증 · 데이터면 diff 검토 추가",
+    "러너 종료 코드가 0이 아니면 요약을 읽고 결정(승인 · 수정 지시 · 중단)",
+    "끝나거나 막히면 기함에게 알림. 결과에는 확인한 방법과 남은 위험을 담음"
+   ],
+   "files": [
+    "hc send <기함 주소> \"<결과나 질문>\""
+   ],
+   "see": [
+    "회신은 얇은 빛줄기로 기함에 감",
+    "회신한 승무원은 대기 중으로 표시"
+   ],
+   "src": "crew-role.md · atlas-delegate SKILL.md · mosses-theme.md"
+  },
+  {
+   "id": "review",
+   "group": "기함",
+   "title": "기함 검수 · 통합 보고서",
+   "sub": "받은 지령이 모두 끝나면 보고서 1장",
+   "do": [
+    "검수 방법은 기함이 정함",
+    "지령이 진행 중이면 보고서를 쓰지 않음",
+    "지령을 끝내면 완료 라벨을 기록",
+    "받은 지령이 모두 끝나면 통합 보고서 1장을 저장",
+    "위성 정리 제안: 회수 · 초기화 · 대기 유지(사용자가 기함 화면에서 승인)"
+   ],
+   "files": [
+    "hc label $HC_TERMINAL_ID mz.done.<번호>=1",
+    ".mosses/reports/통합-YYYYMMDD-HHMMSS-<짧은제목>.md",
+    "첫 줄 # [통합 보고] <제목>, ## 지령별 결과 표(지령 | 담당 위성 | 결과 | 상태)"
+   ],
+   "see": [
+    "기함 완료: 초록 외곽선",
+    "지령의 끝: 완료 라벨, 그 번호가 완료로 적힌 보고서, 손 표시"
+   ],
+   "src": "flagship-role.md · mosses-fleet.md 4~5장"
+  },
+  {
+   "id": "report",
+   "group": "사용자",
+   "title": "사용자에게 결과",
+   "sub": "REPORT 탭과 음성 알림",
+   "do": [
+    "2초마다 보고서 폴더를 확인해 도착을 표시",
+    "MAIN 서랍에 안 읽은 보고서의 요약을 보임",
+    "음성이 켜져 있으면 끝난 지령의 결과 한 줄, 결정 필요, 음성으로 보낸 지령의 전달 실패를 말함",
+    "“현황”이라고 하면 작업공간별 진행 중 · 결정 필요 건수를 읽음"
+   ],
+   "files": [
+    "mz-report.js: reportGist, orderDone",
+    "REPORT 창: mzReportView"
+   ],
+   "see": [
+    "위쪽 REPORT 탭 → REPORT 창에서 본문",
+    "요약 줄 #번호 결과 · 상태(최대 3줄, 외 n건)",
+    "지난 지령: 결과 한 줄과 보고서 단추"
+   ],
+   "src": "mosses-theme.md 기함 보고서 · mosses-voice.md"
+  }
+ ],
+ "side": {
+  "id": "ask",
+  "title": "결정 필요",
+  "sub": "기함 질문 · 승무원 승인 대기",
+  "do": [
+   "기함이 질문 도구로 묻거나 승무원이 승인 대기면 메인시스템에 모임",
+   "답은 그 줄을 눌러 그 에이전트 화면에서 함(메인에서 답하지 않음)"
+  ],
+  "files": [
+   "mosses.js mzAsks"
+  ],
+  "see": [
+   "호박색 “결정 필요” 배지와 묻는 내용",
+   "누르면 그 터미널 화면"
+  ],
+  "src": "mosses-fleet.md 4~5장"
+ },
+ "edges": [
+  {
+   "from": "voice",
+   "to": "mosses",
+   "kind": "order",
+   "label": "투번 실행"
+  },
+  {
+   "from": "mainwin",
+   "to": "mosses",
+   "kind": "order",
+   "label": "Enter 전송"
+  },
+  {
+   "from": "mosses",
+   "to": "flagship",
+   "kind": "order",
+   "label": "[기함 지령 #번호]"
+  },
+  {
+   "from": "flagship",
+   "to": "crew",
+   "kind": "order",
+   "label": "hc send · 증원"
+  },
+  {
+   "from": "crew",
+   "to": "atlas",
+   "kind": "maybe",
+   "label": "Atlas 명시한 일만"
+  },
+  {
+   "from": "atlas",
+   "to": "verify",
+   "kind": "maybe",
+   "label": "러너 요약"
+  },
+  {
+   "from": "crew",
+   "to": "verify",
+   "kind": "order",
+   "label": "직접 한 일"
+  },
+  {
+   "from": "verify",
+   "to": "review",
+   "kind": "reply",
+   "label": "hc send 회신"
+  },
+  {
+   "from": "review",
+   "to": "report",
+   "kind": "reply",
+   "label": ".mosses/reports"
+  },
+  {
+   "from": "flagship",
+   "to": "ask",
+   "kind": "ask",
+   "label": "질문"
+  },
+  {
+   "from": "crew",
+   "to": "ask",
+   "kind": "ask",
+   "label": "승인 대기"
+  },
+  {
+   "from": "ask",
+   "to": "mosses",
+   "kind": "ask",
+   "label": "결정 필요 표시"
+  }
+ ],
+ "sources": [
+  "hansol/docs/mosses-fleet.md",
+  "hansol/docs/mosses-voice.md",
+  "hansol/docs/mosses-theme.md",
+  "hansol/mods/hansol/flagship-role.md",
+  "hansol/mods/hansol/crew-role.md",
+  "~/.claude/skills/atlas-delegate/SKILL.md"
+ ]
+}
+</script>
+<script>
+(function () {
+  "use strict";
+
+  var data = JSON.parse(document.getElementById("flow-data").textContent);
+
+  var stageMap = Object.create(null);
+  data.stages.forEach(function (s) { stageMap[s.id] = s; });
+  stageMap[data.side.id] = data.side;
+
+  var pageTitle = document.getElementById("page-title");
+  var flowWrap = document.getElementById("flow-stage-wrap");
+  var flowGrid = document.getElementById("flow-grid");
+  var edgesSvg = document.getElementById("flow-edges");
+  var labelsSvg = document.getElementById("flow-labels");
+  var SVG_NS = edgesSvg.namespaceURI;
+  var detailEl = document.getElementById("detail");
+  var sourcesList = document.getElementById("sources-list");
+
+  pageTitle.textContent = data.title;
+  document.title = data.title;
+
+  /* Render sources footer */
+  data.sources.forEach(function (srcPath) {
+    var li = document.createElement("li");
+    var code = document.createElement("code");
+    code.textContent = srcPath;
+    li.appendChild(code);
+    sourcesList.appendChild(li);
+  });
+
+  /* Safe verbatim inline code tokenizer */
+  var CODE_RE = new RegExp(
+    [
+      "`[^`]+`",
+      "claude\\s+--[^\\n]+",
+      "python\\s+-X\\s+utf8\\s+[^\\n]+",
+      "hc\\s+label\\s+[^\\n]+",
+      "hc\\s+run\\s+[^(\\n]+?(?=\\s*\\(|$)",
+      "hc\\s+send(?:\\s+<[^>]+>\\s+\"[^\"]+\")?",
+      "hc\\s+get\\s+\\$[A-Z0-9_]+\\s+--json",
+      "FLOW\\s+<run_id>\\s+<결과>",
+      "#\\s+\\[통합 보고\\]\\s+<제목>",
+      "##\\s+지령별 결과(?= 표)",
+      "\\[기함 지령 #번호\\]",
+      "(?:~\\/|\\.mosses\\/|hansol\\/|py\\/|atlas-flow\\/)[^\\s,():]+",
+      "[a-z0-9_-]+\\.(?:json|js|py|md)\\b(?:\\s+[a-z][A-Za-z0-9_]+)?",
+      "Ctrl\\+Shift\\+[A-Z]",
+      "exit\\s+0",
+      "ADD_CAP\\s+\\d+",
+      "\\$[A-Z0-9_]+",
+      "[a-z]+\\.[a-zA-Z0-9_.]+",
+      "\\b(?:HEARD_NOTE|nextOrderNo|standOf|flag-gate|AskUserQuestion|mzDeliver|mzVoice|mzCarrierView|mzReportView|mzAsks|sendText|reportGist|orderDone|fast-forward|heard|sent|parent|tests|impl|probe|red|verify|gates|WIP|claude)\\b",
+      "`[^`]+`"
+    ].join("|"),
+    "g"
+  );
+
+  function appendFormattedText(parent, text) {
+    CODE_RE.lastIndex = 0;
+    var last = 0;
+    var match;
+    while ((match = CODE_RE.exec(text)) !== null) {
+      if (match.index > last) {
+        parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+      }
+      var token = match[0];
+      var codeEl = document.createElement("code");
+      codeEl.textContent = token.replace(/^`|`$/g, "");
+      parent.appendChild(codeEl);
+      last = match.index + token.length;
+    }
+    if (last < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+  }
+
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        el.setAttribute(k, String(attrs[k]));
+      });
+    }
+    return el;
+  }
+
+  /* Build stage button + chamfered SVG frame */
+  var slotById = Object.create(null);
+  var btnById = Object.create(null);
+
+  function createStageSlot(stage) {
+    var slot = document.createElement("div");
+    slot.className = "node-slot";
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stage-node";
+    btn.setAttribute("data-stage", stage.id);
+    btn.setAttribute("aria-pressed", "false");
+
+    if (stage.group === "기함") btn.classList.add("is-flagship");
+    if (stage.id === "atlas") btn.classList.add("is-atlas");
+    if (stage.id === "ask") btn.classList.add("is-ask");
+
+    if (stage.group) {
+      var grp = document.createElement("span");
+      grp.className = "node-group";
+      grp.textContent = stage.group;
+      btn.appendChild(grp);
+    }
+
+    var title = document.createElement("span");
+    title.className = "node-title";
+    title.textContent = stage.title;
+    btn.appendChild(title);
+
+    var sub = document.createElement("span");
+    sub.className = "node-sub";
+    sub.textContent = stage.sub;
+    btn.appendChild(sub);
+
+    btn.addEventListener("click", function () {
+      selectStage(stage.id, true);
+    });
+
+    var frame = svgEl("svg", { "class": "node-frame", "aria-hidden": "true" });
+    slot.appendChild(btn);
+    slot.appendChild(frame);
+
+    slotById[stage.id] = { slot: slot, btn: btn, frame: frame, stage: stage };
+    btnById[stage.id] = btn;
+    return slot;
+  }
+
+  /* Place cells in logical keyboard tab order:
+     voice -> mainwin -> mosses -> flagship -> crew -> atlas -> verify -> review -> report -> ask */
+  var userStack = document.createElement("div");
+  userStack.className = "cell-user-stack";
+  userStack.appendChild(createStageSlot(stageMap.voice));
+  userStack.appendChild(createStageSlot(stageMap.mainwin));
+  flowGrid.appendChild(userStack);
+
+  ["mosses", "flagship", "crew", "atlas", "verify", "review", "report", "ask"].forEach(function (id) {
+    var cell = document.createElement("div");
+    cell.className = "cell-" + id;
+    cell.appendChild(createStageSlot(stageMap[id]));
+    flowGrid.appendChild(cell);
+  });
+
+  /* Draw crisp 45-degree chamfered SVG borders (and 3-layer neon when selected) */
+  function chamferPoints(w, h, c, inset) {
+    var i = inset || 0;
+    var x0 = i, y0 = i, x1 = w - i, y1 = h - i;
+    var k = Math.max(4, c - i * 0.4);
+    return [
+      (x0 + k) + "," + y0,
+      x1 + "," + y0,
+      x1 + "," + (y1 - k),
+      (x1 - k) + "," + y1,
+      x0 + "," + y1,
+      x0 + "," + (y0 + k)
+    ].join(" ");
+  }
+
+  var currentId = "voice";
+
+  function drawNodeFrames() {
+    Object.keys(slotById).forEach(function (id) {
+      var entry = slotById[id];
+      var w = entry.btn.offsetWidth;
+      var h = entry.btn.offsetHeight;
+      var frame = entry.frame;
+      frame.textContent = "";
+      if (w < 4 || h < 4) return;
+      frame.setAttribute("viewBox", "0 0 " + w + " " + h);
+
+      var selected = id === currentId;
+      var isFlagship = entry.stage.group === "기함";
+      var isAtlas = id === "atlas";
+      var isAsk = id === "ask";
+      var dash = isAtlas ? "6 4" : (isAsk && !selected ? "5 4" : "");
+
+      if (selected) {
+        var ptsOuter = chamferPoints(w, h, 10, 0.5);
+        var ptsMid = chamferPoints(w, h, 10, 0.5);
+        var ptsCore = chamferPoints(w, h, 10, 0.75);
+        var outerAttrs = {
+          "class": "frame-outer",
+          points: ptsOuter,
+          fill: "none",
+          stroke: "#56d3ea",
+          "stroke-width": "6",
+          "stroke-linejoin": "miter",
+          opacity: "0.24"
+        };
+        var midAttrs = {
+          points: ptsMid,
+          fill: "none",
+          stroke: "#56d3ea",
+          "stroke-width": "3",
+          "stroke-linejoin": "miter",
+          opacity: "0.48"
+        };
+        var coreAttrs = {
+          points: ptsCore,
+          fill: "none",
+          stroke: "#56d3ea",
+          "stroke-width": "1.5",
+          "stroke-linejoin": "miter",
+          opacity: "1"
+        };
+        if (isAtlas) {
+          outerAttrs["stroke-dasharray"] = "6 4";
+          midAttrs["stroke-dasharray"] = "6 4";
+          coreAttrs["stroke-dasharray"] = "6 4";
+        }
+        frame.appendChild(svgEl("polygon", outerAttrs));
+        frame.appendChild(svgEl("polygon", midAttrs));
+        frame.appendChild(svgEl("polygon", coreAttrs));
+      } else {
+        var strokeColor = isAsk ? "#ffb547" : (isFlagship ? "#ff7ad9a8" : (isAtlas ? "#56d3eaa8" : "#8fb4d85e"));
+        var polyAttrs = {
+          points: chamferPoints(w, h, 10, 0.75),
+          fill: "none",
+          stroke: strokeColor,
+          "stroke-width": isAsk || isFlagship || isAtlas ? "1.35" : "1.1",
+          "stroke-linejoin": "miter"
+        };
+        if (dash) polyAttrs["stroke-dasharray"] = dash;
+        frame.appendChild(svgEl("polygon", polyAttrs));
+      }
+    });
+  }
+
+  /* Render detail panel for selected stage */
+  function renderDetail(stage) {
+    detailEl.textContent = "";
+
+    var head = document.createElement("div");
+    head.className = "detail-head";
+
+    if (stage.group) {
+      var badge = document.createElement("span");
+      badge.className = "detail-badge";
+      if (stage.group === "기함") badge.classList.add("is-flagship");
+      badge.textContent = stage.group;
+      head.appendChild(badge);
+    }
+
+    var h2 = document.createElement("h2");
+    h2.className = "detail-title" + (stage.id === "ask" ? " is-ask" : "");
+    h2.textContent = stage.title;
+    head.appendChild(h2);
+
+    var sub = document.createElement("p");
+    sub.className = "detail-sub";
+    sub.textContent = stage.sub;
+    head.appendChild(sub);
+
+    detailEl.appendChild(head);
+
+    var body = document.createElement("div");
+    body.className = "detail-body";
+
+    var srcItems = stage.src.split(" · ").filter(Boolean);
+    var sections = [
+      { heading: "하는 일", items: stage.do },
+      { heading: "파일 · 명령", items: stage.files },
+      { heading: "보는 표시", items: stage.see },
+      { heading: "근거", items: srcItems }
+    ];
+
+    sections.forEach(function (sec) {
+      var card = document.createElement("section");
+      card.className = "detail-card";
+
+      var h3 = document.createElement("h3");
+      h3.textContent = sec.heading;
+      card.appendChild(h3);
+
+      var ul = document.createElement("ul");
+      sec.items.forEach(function (item) {
+        var li = document.createElement("li");
+        appendFormattedText(li, item);
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+      body.appendChild(card);
+    });
+
+    detailEl.appendChild(body);
+  }
+
+  /* Dynamic zero-crossing SVG edge routing */
+  var EDGE_STYLES = {
+    order: { color: "#56d3ea", dash: "", labelColor: "#c5eef7" },
+    reply: { color: "#7dd3fc", dash: "", labelColor: "#cdefff" },
+    maybe: { color: "#56d3ea", dash: "6 4", labelColor: "#9ee6f5" },
+    ask:   { color: "#ffb547", dash: "5 4", labelColor: "#ffd28a" }
+  };
+
+  function getBox(id, origin) {
+    var r = btnById[id].getBoundingClientRect();
+    return {
+      left: r.left - origin.left,
+      right: r.right - origin.left,
+      top: r.top - origin.top,
+      bottom: r.bottom - origin.top,
+      w: r.width,
+      h: r.height,
+      cx: (r.left + r.right) / 2 - origin.left,
+      cy: (r.top + r.bottom) / 2 - origin.top
+    };
+  }
+
+  function arrowHead(x, y, angleRad, color, scale) {
+    var s = scale || 1;
+    var len = 8.5 * s;
+    var wid = 4.2 * s;
+    var cos = Math.cos(angleRad);
+    var sin = Math.sin(angleRad);
+    var bx = x - cos * len;
+    var by = y - sin * len;
+    var p1x = bx - sin * wid;
+    var p1y = by + cos * wid;
+    var p2x = bx + sin * wid;
+    var p2y = by - cos * wid;
+    var ix = x - cos * (len * 0.72);
+    var iy = y - sin * (len * 0.72);
+    return svgEl("polygon", {
+      points: x + "," + y + " " + p1x + "," + p1y + " " + ix + "," + iy + " " + p2x + "," + p2y,
+      fill: color
+    });
+  }
+
+  function roundedOrtho(pts, radius) {
+    if (pts.length < 2) return "";
+    var d = "M " + pts[0][0] + " " + pts[0][1];
+    for (var i = 1; i < pts.length - 1; i++) {
+      var prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
+      var dx1 = cur[0] - prev[0], dy1 = cur[1] - prev[1];
+      var dx2 = next[0] - cur[0], dy2 = next[1] - cur[1];
+      var l1 = Math.hypot(dx1, dy1), l2 = Math.hypot(dx2, dy2);
+      var r = Math.min(radius, l1 / 2, l2 / 2);
+      if (r < 1) {
+        d += " L " + cur[0] + " " + cur[1];
+      } else {
+        var sx = cur[0] - (dx1 / l1) * r;
+        var sy = cur[1] - (dy1 / l1) * r;
+        var ex = cur[0] + (dx2 / l2) * r;
+        var ey = cur[1] + (dy2 / l2) * r;
+        d += " L " + sx + " " + sy + " Q " + cur[0] + " " + cur[1] + " " + ex + " " + ey;
+      }
+    }
+    var last = pts[pts.length - 1];
+    d += " L " + last[0] + " " + last[1];
+    return d;
+  }
+
+  function splitLabelTwoLines(str) {
+    var mid = Math.floor(str.length / 2);
+    var best = -1, bestDist = 999;
+    for (var i = 0; i < str.length; i++) {
+      if (str[i] === " ") {
+        var dist = Math.abs(i - mid);
+        if (dist < bestDist) { bestDist = dist; best = i; }
+      }
+    }
+    if (best === -1) return [str];
+    return [str.slice(0, best), str.slice(best + 1)];
+  }
+
+  function addEdgeLabel(text, x, y, anchor, color, maxWidth, isHighlighted, isMono) {
+    var g = svgEl("g", {});
+    var txt = svgEl("text", {
+      x: x,
+      y: y,
+      "text-anchor": anchor || "middle",
+      "dominant-baseline": "central",
+      fill: color,
+      "font-size": "11.5",
+      "font-weight": isHighlighted ? "700" : "600",
+      "font-family": isMono ? "Consolas, monospace" : '"Malgun Gothic", "Segoe UI", sans-serif'
+    });
+    txt.textContent = text;
+    g.appendChild(txt);
+    labelsSvg.appendChild(g);
+
+    var bb = txt.getBBox();
+    if (maxWidth && bb.width > maxWidth && text.indexOf(" ") !== -1) {
+      var parts = splitLabelTwoLines(text);
+      txt.textContent = "";
+      var t1 = svgEl("tspan", { x: x, dy: "-0.45em" });
+      t1.textContent = parts[0];
+      var t2 = svgEl("tspan", { x: x, dy: "1.22em" });
+      t2.textContent = parts[1];
+      txt.appendChild(t1);
+      txt.appendChild(t2);
+      bb = txt.getBBox();
+    }
+
+    var padX = 5, padY = 2;
+    var bg = svgEl("rect", {
+      x: bb.x - padX,
+      y: bb.y - padY,
+      width: bb.width + padX * 2,
+      height: bb.height + padY * 2,
+      rx: "3",
+      fill: "#07101ee6",
+      stroke: isHighlighted ? color : "#8fb4d829",
+      "stroke-width": isHighlighted ? "0.9" : "0.7"
+    });
+    g.insertBefore(bg, txt);
+  }
+
+  function drawEdgePath(d, endX, endY, angleRad, style, highlighted) {
+    var g = svgEl("g", { opacity: highlighted ? "1" : "0.86" });
+
+    /* 3-layer lightweight neon stroke without SVG filters */
+    var outer = svgEl("path", {
+      d: d,
+      fill: "none",
+      stroke: style.color,
+      "stroke-width": highlighted ? "7" : "5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      opacity: highlighted ? "0.22" : "0.11"
+    });
+    var mid = svgEl("path", {
+      d: d,
+      fill: "none",
+      stroke: style.color,
+      "stroke-width": highlighted ? "3.4" : "2.6",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      opacity: highlighted ? "0.42" : "0.24"
+    });
+    var core = svgEl("path", {
+      d: d,
+      fill: "none",
+      stroke: style.color,
+      "stroke-width": highlighted ? "2" : "1.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      opacity: "0.98"
+    });
+    if (style.dash) {
+      outer.setAttribute("stroke-dasharray", style.dash);
+      mid.setAttribute("stroke-dasharray", style.dash);
+      core.setAttribute("stroke-dasharray", style.dash);
+    }
+
+    g.appendChild(outer);
+    g.appendChild(mid);
+    g.appendChild(core);
+    g.appendChild(arrowHead(endX, endY, angleRad, style.color, highlighted ? 1.12 : 0.96));
+    edgesSvg.appendChild(g);
+  }
+
+  function drawEdges() {
+    edgesSvg.textContent = "";
+    labelsSvg.textContent = "";
+
+    if (window.matchMedia("(max-width: 760px)").matches) return;
+
+    var origin = flowWrap.getBoundingClientRect();
+    var w = origin.width;
+    var h = origin.height;
+    if (w < 10 || h < 10) return;
+
+    edgesSvg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    labelsSvg.setAttribute("viewBox", "0 0 " + w + " " + h);
+
+    var B = Object.create(null);
+    Object.keys(btnById).forEach(function (id) {
+      B[id] = getBox(id, origin);
+    });
+
+    var gap = 4;
+
+    data.edges.forEach(function (edge) {
+      var st = EDGE_STYLES[edge.kind] || EDGE_STYLES.order;
+      var hi = edge.from === currentId || edge.to === currentId;
+      var a = B[edge.from];
+      var b = B[edge.to];
+      var d = "", ex = 0, ey = 0, ang = 0;
+      var lx = 0, ly = 0, anchor = "middle", maxW = 0;
+      var isMono = edge.label.indexOf("/") !== -1 || edge.label.indexOf("hc ") === 0;
+
+      if (edge.from === "voice" && edge.to === "mosses") {
+        var x1 = a.right + gap, y1 = a.cy;
+        var x2 = b.left - gap, y2 = b.top + b.h * 0.30;
+        var mx = (x1 + x2) / 2;
+        d = roundedOrtho([[x1, y1], [mx, y1], [mx, y2], [x2, y2]], 8);
+        ex = x2; ey = y2; ang = 0;
+        lx = mx; ly = Math.min(y1, y2) - 13; maxW = (x2 - x1) - 6;
+      } else if (edge.from === "mainwin" && edge.to === "mosses") {
+        var x1b = a.right + gap, y1b = a.cy;
+        var x2b = b.left - gap, y2b = b.top + b.h * 0.70;
+        var mxb = (x1b + x2b) / 2;
+        d = roundedOrtho([[x1b, y1b], [mxb, y1b], [mxb, y2b], [x2b, y2b]], 8);
+        ex = x2b; ey = y2b; ang = 0;
+        lx = mxb; ly = Math.max(y1b, y2b) + 14; maxW = (x2b - x1b) - 6;
+      } else if (
+        (edge.from === "mosses" && edge.to === "flagship") ||
+        (edge.from === "flagship" && edge.to === "crew") ||
+        (edge.from === "crew" && edge.to === "atlas")
+      ) {
+        var hx1 = a.right + gap, hx2 = b.left - gap, hy = (a.cy + b.cy) / 2;
+        d = "M " + hx1 + " " + hy + " L " + hx2 + " " + hy;
+        ex = hx2; ey = hy; ang = 0;
+        lx = (hx1 + hx2) / 2; ly = hy - 14; maxW = (hx2 - hx1) - 4;
+      } else if (edge.from === "crew" && edge.to === "verify") {
+        var vx = a.cx, vy1 = a.bottom + gap, vy2 = b.top - gap;
+        d = "M " + vx + " " + vy1 + " L " + vx + " " + vy2;
+        ex = vx; ey = vy2; ang = Math.PI / 2;
+        lx = vx - 10; ly = (vy1 + vy2) / 2; anchor = "end";
+      } else if (edge.from === "atlas" && edge.to === "verify") {
+        var ax1 = a.cx, ay1 = a.bottom + gap;
+        var ax2 = b.right + gap, ay2 = b.cy;
+        d = roundedOrtho([[ax1, ay1], [ax1, ay2], [ax2, ay2]], 10);
+        ex = ax2; ey = ay2; ang = Math.PI;
+        lx = (ax2 + ax1) / 2; ly = ay2 - 14; maxW = (ax1 - ax2) - 8;
+      } else if (
+        (edge.from === "verify" && edge.to === "review") ||
+        (edge.from === "review" && edge.to === "report")
+      ) {
+        var rx1 = a.left - gap, rx2 = b.right + gap, ry = (a.cy + b.cy) / 2;
+        d = "M " + rx1 + " " + ry + " L " + rx2 + " " + ry;
+        ex = rx2; ey = ry; ang = Math.PI;
+        lx = (rx1 + rx2) / 2; ly = ry - 14; maxW = (rx1 - rx2) - 6;
+      } else if (edge.from === "flagship" && edge.to === "ask") {
+        var fx1 = a.cx + a.w * 0.14, fy1 = a.top - gap;
+        var fx2 = b.left + b.w * 0.25, fy2 = b.bottom + gap;
+        var fmy = (fy1 + fy2) / 2;
+        d = roundedOrtho([[fx1, fy1], [fx1, fmy], [fx2, fmy], [fx2, fy2]], 8);
+        ex = fx2; ey = fy2; ang = -Math.PI / 2;
+        lx = Math.min(fx1, fx2) - 10; ly = fmy; anchor = "end";
+      } else if (edge.from === "crew" && edge.to === "ask") {
+        var cx1 = a.cx - a.w * 0.14, cy1 = a.top - gap;
+        var cx2 = b.right - b.w * 0.25, cy2 = b.bottom + gap;
+        var cmy = (cy1 + cy2) / 2;
+        d = roundedOrtho([[cx1, cy1], [cx1, cmy], [cx2, cmy], [cx2, cy2]], 8);
+        ex = cx2; ey = cy2; ang = -Math.PI / 2;
+        lx = Math.max(cx1, cx2) + 10; ly = cmy; anchor = "start";
+      } else if (edge.from === "ask" && edge.to === "mosses") {
+        var kx1 = a.left - gap, ky1 = a.cy;
+        var kx2 = b.cx, ky2 = b.top - gap;
+        d = roundedOrtho([[kx1, ky1], [kx2, ky1], [kx2, ky2]], 10);
+        ex = kx2; ey = ky2; ang = Math.PI / 2;
+        lx = (kx2 + kx1) / 2; ly = ky1 - 14; maxW = (kx1 - kx2) - 8;
+      }
+
+      if (d) {
+        drawEdgePath(d, ex, ey, ang, st, hi);
+        addEdgeLabel(edge.label, lx, ly, anchor, st.labelColor, maxW, hi, isMono);
+      }
+    });
+  }
+
+  function redrawAll() {
+    drawNodeFrames();
+    drawEdges();
+  }
+
+  /* Selection & URL hash synchronization */
+  function selectStage(id, updateHash) {
+    if (!stageMap[id]) id = "voice";
+    currentId = id;
+
+    Object.keys(slotById).forEach(function (key) {
+      var isSel = key === id;
+      slotById[key].slot.classList.toggle("is-selected", isSel);
+      slotById[key].btn.classList.toggle("is-selected", isSel);
+      slotById[key].btn.setAttribute("aria-pressed", isSel ? "true" : "false");
+    });
+
+    renderDetail(stageMap[id]);
+    redrawAll();
+    if (updateHash && window.matchMedia("(max-width: 760px)").matches) detailEl.scrollIntoView({ block: "start" });
+
+    if (updateHash && location.hash !== "#" + id) {
+      location.hash = "#" + id;
+    }
+  }
+
+  function syncFromHash() {
+    var raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+    selectStage(stageMap[raw] ? raw : "voice", false);
+  }
+
+  window.addEventListener("hashchange", syncFromHash);
+
+  var rafPending = false;
+  function scheduleRedraw() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(function () {
+      rafPending = false;
+      redrawAll();
+    });
+  }
+
+  window.addEventListener("resize", scheduleRedraw);
+  if (typeof ResizeObserver !== "undefined") {
+    var ro = new ResizeObserver(scheduleRedraw);
+    ro.observe(flowWrap);
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(scheduleRedraw);
+  }
+
+  syncFromHash();
+})();
+</script>
+</body>
+</html>
