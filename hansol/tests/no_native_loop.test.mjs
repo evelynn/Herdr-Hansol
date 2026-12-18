@@ -52,7 +52,7 @@ test("mosses/turn contains 72 x 8 = 576 rotated SVGs wrapping each original SVG 
 
     for (let i = 0; i < 72; i++) {
       const fname = `${name}-${String(i).padStart(2, "0")}.svg`;
-      const rot = readFileSync(new URL(fname, TURN_DIR), "utf8");
+      const rot = readFileSync(new URL(fname, TURN_DIR), "utf8").replace(/\r\n/g, "\n");
       const expectedG = `<g transform="rotate(${i * 5} ${cx} ${cy})">`;
       assert.ok(rot.includes(expectedG), `${fname} has ${expectedG}`);
       assert.ok(rot.includes(inner), `${fname} preserves original SVG body`);
