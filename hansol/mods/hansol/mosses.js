@@ -19,8 +19,7 @@ import { icon } from "./icons.js";
 import { starGroups, mailList, newsSince, planetFor, planetsFor, clamp01, easeOut, orderSystems, moveOrder, ringsAr, orbitGroups, warpVeil, clusterRooms, clusterDrop, pushWork, pastWork, sameWork, STATION_W, STATION_H, carrierK, carrierNarrow, carrierBox, overPlate, foldSummary, bandFit, tipText, cacheGet } from "./mosses-model.js";
 import { galaxyFrame, GALAXY_SURFACES } from "./mosses-warp.js";
 import { SHIP_LINES } from "./mosses-ships.js";
-import { carrierArt, carrierWarm, carrierStep } from "./mz-carrier-art.js";
-import { MOTION_MS, pulseAt, pulseStep, turnAt, turnStep } from "./mz-motion.js";
+import { carrierArt, carrierWarm } from "./mz-carrier-art.js";
 import { drawFire, drawHop, shipEnd, moonEnd, FIRE_MS } from "./mz-fire.js";
 import { orderPlan, sendFailed, reachable, launchedAs, headed, briefing, crewOf, ADD_CAP, orderFile, ordersDirCommand, oneLine, clearFlag, flagArgv, LONG_ORDER } from "./mz-command.js";
 import { reportGist, reportPath, isReportPath, reportTitle, reportShown, arrivals, orderFor, noteOrder, orderWord, orderLine, nosText, unifiedReports, trimReports, listCommand, listed, spaceLine, isUnified, unifiedTitle, reportOrders, reportOf, orderDone, undelivered, standOf, STAND, asksPerson, ackOrders, nextOrderNo, markOrder, orderView, planText, sentMark, enterOut, lastSentSys, clampBox } from "./mz-report.js";
@@ -79,9 +78,7 @@ const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, T
 // MzOrbit (the trails, the lines to the plates, the flagships, what is pressed) is drawn every LINES_MS. The moons, their turning arcs (svgs the App spins) and their marks are drawn often (MzMoons).
 // Nothing is slid by the App (transition) without an end: that redraws the whole window 60 times a second.
 // All of it was one view drawn 30 times a second; a draw over the App's limit showed "interrupted" (2026-12-03).
-// Redrawing any view redraws the whole window, so steady motion ticks only on multiples of MOTION_MS.
-const LINES_MS = 3 * MOTION_MS;
-const turnSrc = (name, t, ms) => `${A}/turn/${name}-${pad2(turnAt(t, ms))}.svg`;
+const LINES_MS = 240;
 // 2026-11-26 the colours of the concept picture (navy glass, a cyan accent, pale thin lines): the same set as P of common.js, so the windows match
 // Around a moon each mark has its own lane (px past the moon's edge), so they never cross (2026-11-27):
 // ring: the working arcs (and where a beam lands), act: the shell arc, mark: the selected ring, sub: the companion symbols.
@@ -92,8 +89,7 @@ const BAND_EN = { blocked: "APPROVAL", working: "WORKING", done: "DONE", idle: "
 const SHELL_C = "#c4a8ff";
 const sc = (key) => key === "working" ? WORK : key === "shell" ? SHELL_C : (STATE[key] ?? STATE.idle).color;
 // A card's state bar: working = wider and breathing, idle = faint.
-const stateBar = (key, still = false, t = Date.now()) => div().flex_none().w(key === "working" || key === "done" ? 4 : 3).h(still ? 22 : 40).rounded(1).bg(sc(key) + (key === "idle" ? "66" : "")).when(!still && key === "working", (e) => e.opacity(pulseAt(t, { from: 0.35, to: 1, period: 1100 }))).when(!still && key === "done", (e) => e.opacity(pulseAt(t, { from: 0.45, to: 1, period: 1600 })));
-const stateBarStep = (key) => key === "working" ? pulseStep(1100) : key === "done" ? pulseStep(1600) : Infinity;
+const stateBar = (key, still = false) => div().flex_none().w(key === "working" || key === "done" ? 4 : 3).h(still ? 22 : 40).rounded(1).bg(sc(key) + (key === "idle" ? "66" : "")).when(!still && key === "working", (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1100 })).when(!still && key === "done", (e) => e.loop("opacity", { from: 0.45, to: 1, period: 1600 }));
 // A state change (2026-12-03): a glow in the new state's colour over the card / plate, fading out. Drawn at full on its first draw, at 0 after (the transition fades it).
 // chg: when the state changed (0: as first seen, no glow); seen: key -> the chg already shown.
 const flashFx = (id, key, chg, seen, colour) => { if (!chg || Date.now() - chg > 5000) return null; const first = seen.get(key) !== chg; if (first) seen.set(key, chg);
@@ -204,28 +200,24 @@ const SHIP_W = 162, SHIP_HS = [72, 102, 66, 97, 93, 106, 77], SHIP_PAD = 20; // 
 const shipOf = (key) => { let h = 0; for (const ch of String(key)) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0) % SHIP_HS.length; };
 const shipBox = (n, k) => { const s = Math.min(125 / SHIP_W, 56 / SHIP_HS[n]) * k; return [Math.round(SHIP_W * s), Math.round(SHIP_HS[n] * s)]; }; // at most 125 x 56 at k 1
 const shipSrc = (n, f) => `${A}/ship-${n + 1}-${f}.png`;
-const flagStep = (st = "idle", hot = false) => {
-  const per2 = { working: 1000, done: 2400, blocked: 500 }[st] ?? 4000, linePer = { blocked: 1000, done: 2400 }[st];
-  return Math.min(st === "blocked" ? pulseStep(1000) : Infinity, linePer ? pulseStep(linePer) : Infinity, hot ? Infinity : pulseStep(2400), pulseStep(per2));
-};
-function flagSprite(n, k, st = "idle", hot = false, t = Date.now()) {
+function flagSprite(n, k, st = "idle", hot = false) {
   const [W, H] = shipBox(n, k), pic = (f) => image(shipSrc(n, f)).absolute().left(0).top(0).w(W).h(H), el = div().relative().w(W).h(H);
   if (st === "blocked") { const GW = Math.round(W * 1.4), GH = Math.round(H * 1.7), oval = (f) => Array.from({ length: 28 }, (_, i) => { const q = (i / 28) * Math.PI * 2; return [GW / 2 + (W / 2) * f * Math.cos(q), GH / 2 + (H / 2) * f * Math.sin(q)]; });
-    el.child(div().absolute().left((W - GW) / 2).top((H - GH) / 2).w(GW).h(GH).opacity(pulseAt(t, { from: 0.35, to: 1, period: 1000 }))
+    el.child(div().absolute().left((W - GW) / 2).top((H - GH) / 2).w(GW).h(GH).loop("opacity", { from: 0.35, to: 1, period: 1000 })
       .children([1.4, 1.22, 1.05, 0.88].map((f) => globalThis.window.paint_path(shape(`amb|${W}|${H}|${f}`, () => PathBuilder.fill().add_polygon(oval(f), true)), sc(st) + "10").absolute().left(0).top(0).w(GW).h(GH)))); // (ovals: soft toward the edge, and faint: the outline is what is read)
   }
   const line = { blocked: [5, 0.35, 1000], done: [6, 0.65, 2400] }[st], px = (SHIP_PAD * W) / SHIP_W, py = (SHIP_PAD * H) / SHIP_HS[n]; // its outline: amber blinking / green, calm, never dim (2026-12-15 user: a flagship that reported was hard to tell)
-  if (line) el.child(image(shipSrc(n, line[0])).absolute().left(-px).top(-py).w(W + px * 2).h(H + py * 2).opacity(pulseAt(t, { from: line[1], to: 1, period: line[2] })));
+  if (line) el.child(image(shipSrc(n, line[0])).absolute().left(-px).top(-py).w(W + px * 2).h(H + py * 2).loop("opacity", { from: line[1], to: 1, period: line[2] }));
   if (hot) el.child(pic(4));
-  else el.child(pic(1)).child(pic(2).opacity(pulseAt(t, { from: 0, to: 1, period: 2400 }))).child(pic(3).opacity(pulseAt(t, { from: 1, to: 0, period: 2400 }))); // its engines: three pictures crossing
+  else el.child(pic(1)).child(pic(2).loop("opacity", { from: 0, to: 1, period: 2400 })).child(pic(3).loop("opacity", { from: 1, to: 0, period: 2400 })); // its engines: three pictures crossing
   const [lo, per2, hi] = { working: [0.15, 1000, 1], done: [0.25, 2400, 1], blocked: [0.1, 500, 1] }[st] ?? [0.1, 4000, 0.6], rr = Math.max(1.6, 2.2 * k);
-  const lit = (x, from, to) => globalThis.window.paint_path(shape(`sl|${W}|${H}|${x}`, () => PathBuilder.fill().add_polygon(circle(x, H / 2, rr, 10), true)), sc(st)).absolute().left(0).top(0).w(W).h(H).opacity(pulseAt(t, { from, to, period: per2 }));
+  const lit = (x, from, to) => globalThis.window.paint_path(shape(`sl|${W}|${H}|${x}`, () => PathBuilder.fill().add_polygon(circle(x, H / 2, rr, 10), true)), sc(st)).absolute().left(0).top(0).w(W).h(H).loop("opacity", { from, to, period: per2 });
   el.child(lit(W - 2, lo, hi)).child(lit(Math.round(W * 0.2), hi, lo)); // nose and stern, out of step
   return el.opacity(st === "idle" ? 0.6 : 1);
 }
 // 2026-12-15 (user: "외곽선을 따라 회전하는 푸른 네온", not its engines) a flagship at work: its outline faint, a light with a fading tail running along it, a lap in NEON_LAP.
-// The App's own loops only swing between two values, so MzNeon draws it, NEON_MS apart (10 a second). Each ship's tail is its own paths.
-const NEON_LAP = 2400, NEON_MS = MOTION_MS, NEON_TAIL = 0.42, NEON_BANDS = 8;
+// The App's own loops only swing between two values, so MzNeon draws it, NEON_MS apart (about 17 a second). Each ship's tail is its own paths.
+const NEON_LAP = 2400, NEON_MS = 60, NEON_TAIL = 0.42, NEON_BANDS = 8;
 /** The points of the closed line from a to b (laps, a < b; any lap). */
 const lapPart = (line, a, b) => { const N = line.length, at = (q) => { const i = Math.floor(q), f = q - i, p = line[((i % N) + N) % N], r = line[(((i + 1) % N) + N) % N]; return [p[0] + (r[0] - p[0]) * f, p[1] + (r[1] - p[1]) * f]; };
   const out = [at(a * N)]; for (let i = Math.floor(a * N + 0.01) + 1; i < b * N - 0.01; i++) out.push(at(i)); out.push(at(b * N)); return out; };
@@ -277,22 +269,20 @@ const moonAt = (b, t, ms) => { const q = b.phase + SCENE.yaw + (t / b.period) * 
   return { q, s, x, y, born, rr: (b.z / 2) * (1 + 0.16 * s) * grow }; };
 // Redraws on its own clock (wait(t) ms apart), never while hidden; a draw the App stopped is tried again at once (its notice stands till then), one stopped again within a second after 120 ms.
 const SAME_TICK = (t, last, ms) => Math.floor(t / ms) === Math.floor(last / ms);
-const beat = (view, cx, wait) => { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false) return; if (view.drawing && t - (view.againAt ?? 0) > 1000) view.againAt = t; else if (SAME_TICK(t, last, view.drawing ? 120 : wait(t))) return; last = t; view._beat = true; c.notify(); }); }; // 2026-12-15 every redraw of a view redraws the whole window (AGENTS.md): the views' beats fall on one clock's ticks (40, 60, 80, 120, 240 ms), so theirs come together
+const beat = (view, cx, wait) => { let last = 0; cx.timer.every(16, (c) => { const t = Date.now(); if (!SCENE.on || herdrWindow()?.visible === false) return; if (view.drawing && t - (view.againAt ?? 0) > 1000) view.againAt = t; else if (SAME_TICK(t, last, view.drawing ? 120 : wait(t))) return; last = t; c.notify(); }); }; // 2026-12-15 every redraw of a view redraws the whole window (AGENTS.md): the views' beats fall on one clock's ticks (40, 60, 80, 120, 240 ms), so theirs come together
 // (hansol.mosses:stat: ms = the time drawn; cut = draws the App stopped over its render limit, shown as "interrupted": they never reach their end)
 const timed = (view, draw) => { mzTheme(); const t0 = Date.now(); if (view.drawing) SCENE.cut = (SCENE.cut ?? 0) + 1; view.drawing = true; const el = watchDraw(view, view.constructor.name, draw); view.drawing = false; SCENE.ms = (SCENE.ms ?? 0) + Date.now() - t0; return el; };
 
 // The moons: disc, lit face, craters, the marked one's dashed ring. Paths (between whole dots), drawn as often as the fastest moves about 0.8 px.
 class MzMoons extends View {
-  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.step ?? MOTION_MS); }
+  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.step ?? 100); }
   render() { return timed(this, () => this.draw()); }
   draw() {
     const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden(), ms = Date.now();
     if (!SCENE.on || !SCENE.bodies.length) return el;
     SCENE.nMoons = (SCENE.nMoons ?? 0) + 1; const k0 = this.kept;
     if (!k0 || ms - k0.at > k0.step - NEON_MS / 2 || SCENE.fxUntil > ms || k0.bodies !== SCENE.bodies || k0.hot !== SCENE.hot) this.kept = { at: ms, bodies: SCENE.bodies, hot: SCENE.hot, ...this.moons(ms) }; // (the moons at their own pace, as ever: the marks' draws between lay the same paths again)
-    const { list, acts, step } = this.kept;
-    const actStep = acts.reduce((s, a) => Math.min(s, a.marks.length ? NEON_MS : Infinity, a.arc ? turnStep(a.arc[2]) : Infinity), Infinity);
-    SCENE.step = Math.min(step, actStep, neonShips(ms).length ? NEON_MS : Infinity); // (marks, turning arcs, or a working flagship's neon: tick on MOTION_MS multiples)
+    const { list, acts, step } = this.kept; SCENE.step = acts.some((a) => a.marks.length) || (step === 80 && neonShips(ms).length) ? Math.min(NEON_MS, step) : step; // (80: between the neon's ticks, the window would be redrawn at both)
     for (const [path, colour] of list) el.child(globalThis.window.paint_path(path, colour).absolute().inset_0());
     for (const a of acts) this.act(el, a, ms);
     return el;
@@ -300,7 +290,7 @@ class MzMoons extends View {
   /** What turns round a moon: its light arc (the App turns it), a mark for each sub-agent and shell. 2026-12-15 drawn here, at the moons' steps, not slid by the App in MzOrbit: a slide
    *  without an end made the App redraw the whole window at the screen's own rate (60 a second), these steps are under a dot or about one, as fine as the slide's (it moved by whole dots). */
   act(el, { id, x, y, rr, arc, marks }, ms) {
-    if (arc) { const d = ((rr + arc[3]) * 64) / 24; el.child(div().id(`mz-a-${id}`).absolute().left(x - d / 2).top(y - d / 2).w(d).h(d).child(svg(turnSrc(arc[0], ms, arc[2])).absolute().inset_0().w(d).h(d).text_color(arc[1]))); } // (the arcs' radius is 24 of the 64 box)
+    if (arc) { const d = ((rr + arc[3]) * 64) / 24; el.child(div().id(`mz-a-${id}`).absolute().left(x - d / 2).top(y - d / 2).w(d).h(d).child(svg(`${A}/${arc[0]}.svg`).absolute().inset_0().w(d).h(d).text_color(arc[1]).spin(arc[2]))); } // (the arcs' radius is 24 of the 64 box)
     marks.forEach((probe, i) => { const q = (ms / 1000) * 0.9 + (i / marks.length) * Math.PI * 2, l = x + (rr + LANE.sub) * Math.cos(q) - 8, t = y + (rr + LANE.sub) * Math.sin(q) - 8; // one cyan probe per sub-agent, one violet console per shell
       for (const [key, make, colour] of probe ? MARK_PROBE : MARK_CONSOLE) el.child(globalThis.window.paint_path(shape(key, make), colour === SHELL_C ? colour : tn(colour)).absolute().left(l).top(t).w(16).h(16)); });
   }
@@ -323,14 +313,13 @@ class MzMoons extends View {
     }
     MOON_C.forEach(([dark, lit, craters], i) => { const m = discs[i]; if (m.dark) { put(m.dark, tn(dark)); put(m.lit, tn(lit)); put(m.craters, tn(craters)); } if (m.far) put(m.far, tn(lit + "4d")); });
     if (mark) put(mark, NEON);
-    const want = 800 / Math.max(1, fast); return { step: want >= 3 * MOTION_MS ? 3 * MOTION_MS : want >= 2 * MOTION_MS ? 2 * MOTION_MS : MOTION_MS, list, acts }; // (ticks of beat's clock)
+    const want = 800 / Math.max(1, fast); return { step: want >= 120 ? 120 : want >= 80 ? 80 : want >= 60 ? 60 : 40, list, acts }; // (ticks of beat's clock)
   }
 }
 
-const flagOrbitStep = () => (SCENE.flagSpots ?? []).reduce((s, f) => (SCENE.recalls?.some((o) => o.id === f.id) ? s : Math.min(s, flagStep(f.st ?? "idle", SCENE.hot === f.id))), Infinity);
 class MzOrbit extends View {
-  // every LINES_MS (or faster for flagship pulses); at once when the floor or the pointed moon changed; 60 a second while something arrives, leaves or the plane is turned
-  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.bodies !== SCENE.drawn || SCENE.hot !== SCENE.drawnHot ? ORBIT_MS : Math.min(LINES_MS, flagOrbitStep())); }
+  // every LINES_MS; at once when the floor or the pointed moon changed; 60 a second while something arrives, leaves or the plane is turned
+  init(_p, cx) { beat(this, cx, (t) => SCENE.fxUntil > t ? 15 : SCENE.bodies !== SCENE.drawn || SCENE.hot !== SCENE.drawnHot ? ORBIT_MS : LINES_MS); }
   render() { return timed(this, () => this.draw()); }
   draw() {
     const W = SCENE.w, H = SCENE.h, el = div().absolute().left(0).top(0).w(W).h(H).overflow_hidden();
@@ -398,7 +387,7 @@ class MzOrbit extends View {
       const x = u * u * c0[0] + 2 * u * e * qx + e * e * f.x, y = u * u * c0[1] + 2 * u * e * qy + e * e * f.y, k = f.k ?? 0.96, [W2, H2] = shipBox(f.ship, k);
       at.set(f.id, [x, y]); // (the beams to and from it start here)
       const sk = f.st ?? "idle"; // 2026-12-12 its state in its own lights (flagSprite; at work shipNeon), no plate around it (user); idle is dim
-      el.child(div().absolute().left(x - W2 / 2).top(y - H2 / 2).w(W2).h(H2).child(flagSprite(f.ship, k, sk, SCENE.hot === f.id, ms))); // (hover: its neon picture)
+      el.child(div().absolute().left(x - W2 / 2).top(y - H2 / 2).w(W2).h(H2).child(flagSprite(f.ship, k, sk, SCENE.hot === f.id))); // (hover: its neon picture)
     }
     { const on = (SCENE.sorties ?? []).filter((so) => !so.backAt && so.flag && at.get(so.flag)), c0 = SCENE.carrier; // 2026-12-12 the chain of command while a mission runs: carrier -> flagship -> crew (gone when the mission ends)
       const ways = c0 ? on.map((so) => [c0, at.get(so.flag)]) : [], key = ways.join("|"); if (SCENE.ways?.key !== key) SCENE.ways = { key, path: built(lines(ways)) }; // (both ends stand still: the path is kept)
@@ -450,7 +439,7 @@ const foldBox = (key, rows, open) => {
 };
 
 // The lights of the flagships at work (shipNeon), a view of its own over the moons (2026-12-17, #114): the moons' view was drawn at the neon's pace too, all its paths laid again only for it.
-// With none at work it never draws; where a ship was put elsewhere it follows with MzOrbit. Its ticks are the moons' own or fall on them (100, 200, 300 ms): every view's redraw is the whole window's.
+// With none at work it never draws; where a ship was put elsewhere it follows with MzOrbit. Its ticks are the moons' own or fall on them (40, 60, 120 ms): every view's redraw is the whole window's.
 const neonShips = (ms) => (SCENE.flagSpots ?? []).filter((f) => f.st === "working" && ms - f.at >= SORTIE_MS && !SCENE.recalls?.some((o) => o.id === f.id)); // (not while it flies)
 class MzNeon extends View {
   init(_p, cx) { beat(this, cx, (t) => !this.lit && !neonShips(t).length ? Infinity : SCENE.flagSpots !== this.spots ? ORBIT_MS : Math.min(NEON_MS, SCENE.step ?? NEON_MS)); }
@@ -460,20 +449,15 @@ class MzNeon extends View {
 
 // What the floor's scene is made of (mzScene: the planets, the names, the plates), as its own view: the largest part of a floor's draw, made right after it (SCENE.els: what to make, new at each of them).
 class MzScene extends View {
-  init(_p, cx) { beat(this, cx, () => SCENE.els !== this.els ? 15 : (SCENE.sceneStep ?? Infinity)); }
-  render() { return timed(this, () => { const now = Date.now(), els = SCENE.els, fromBeat = this._beat; this._beat = false;
-    const el = div().absolute().left(0).top(0).w(SCENE.w).h(SCENE.h).children((els ?? []).map((make) => make(now)));
-    if (els && els === this.els && !fromBeat) SCENE.asked = true; this.els = els; return el; }); } // (the same again: a press on it asked (its cx is this view's, not the floor's): the floor is to draw, at its next tick)
+  init(_p, cx) { beat(this, cx, () => SCENE.els !== this.els ? 15 : Infinity); }
+  render() { return timed(this, () => { const els = SCENE.els, el = div().absolute().left(0).top(0).w(SCENE.w).h(SCENE.h).children((els ?? []).map((make) => make()));
+    if (els && els === this.els) SCENE.asked = true; this.els = els; return el; }); } // (the same again: a press on it asked (its cx is this view's, not the floor's): the floor is to draw, at its next tick)
 }
 
 // The status panel (AGENT STATUS) as its own view: drawn again only when what it shows changed (hansol.mzBoard is written with every change). In the floor it was the
 // largest part of each draw, and the floor's draws were stopped there ("mz-inbox" in render-slow.jsonl, 2026-12-03).
 class MzStatus extends View {
-  init(_p, cx) { let last = 0; cx.timer.every(16, (c) => { if (herdrWindow()?.visible === false) return; const t = Date.now();
-    if (this.refold || shared("hansol.mzBoard")?.at !== this.at) { last = t; c.notify(); return; }
-    const wait = this.drawing || (this.flashUntil ?? 0) > t ? MOTION_MS : SCENE.statusOn ? (this.motionStep ?? Infinity) : Infinity;
-    if (SAME_TICK(t, last, wait)) return;
-    last = t; c.notify(); }); }
+  init(_p, cx) { cx.timer.every(250, (c) => { if (herdrWindow()?.visible !== false && (this.drawing || this.refold || (this.flashUntil ?? 0) > Date.now() || shared("hansol.mzBoard")?.at !== this.at)) c.notify(); }); }
   render() { return timed(this, () => { const at = shared("hansol.mzBoard")?.at; this.refold = false; const el = MossesPart.prototype.mzStatusPanel.call(this); this.at = at; return el; }); }
 }
 
@@ -513,31 +497,11 @@ const mainMs = (now) => { if (!MAIN.ready) return (MAIN.at = null); MAIN.at ??= 
 const mainLook = (now) => MAIN.look !== "decision" && SCENE.fires?.some((o) => now - o.at < o.d) ? "sending" : MAIN.look;
 const mainKey = (now) => `${mainLook(now)}|${MAIN.k}|${mainMs(now)}`; // (the same key: nothing new to draw)
 class MzMain extends View {
-  init(_p, cx) { beat(this, cx, (t) => { const k = mainKey(t), ms = mainMs(t); return k !== this.key ? TICK_MS : ms == null ? Infinity : carrierStep(mainLook(t), ms); }); }
+  init(_p, cx) { cx.timer.every(TICK_MS, (c) => { if (SCENE.on && herdrWindow()?.visible !== false && mainKey(Date.now()) !== this.key) c.notify(); }); }
   render() { return timed(this, () => this.draw()); }
   draw() { const now = Date.now(), ms = mainMs(now), { k } = MAIN; this.key = mainKey(now);
     const el = div().absolute().left(0).top(0).w(0).h(0); if (ms !== ENTER_MS) el.child(carrierWarm(k)); // (the entrance's pictures read in beforehand, behind the veil; gone with the entrance)
-    return ms == null ? el : el.child(carrierArt(mainLook(now), k, ms, now)); }
-}
-
-// Dedicated lightweight views for the floor's star layers and carrier-log status dot so the floor itself never redraws on the motion beat.
-const SKY = { w: 0, h: 0, stars: 0 };
-const SKY_STEP = Math.min(pulseStep(120000), pulseStep(14000), pulseStep(20000));
-const skyStars = (w, h, st, t) => div().absolute().left(0).top(0).w(w).h(h)
-  .child(image(`${A}/stars.png`).absolute().left(pulseAt(t, { from: 0, to: -260, period: 120000 })).top(0).w(1600).h(900).opacity(0.8 * st))
-  .child(image(`${A}/stars.png`).absolute().left(pulseAt(t, { from: -80, to: -620, period: 120000 })).top(120).w(2240).h(1260).opacity(0.5 * st))
-  .child(image(`${A}/stars.png`).absolute().left(-420).top(-260).w(1920).h(1080).opacity(pulseAt(t, { from: 0.05 * st, to: 0.4 * st, period: 14000 })))
-  .child(image(`${A}/stars.png`).absolute().left(260).top(-90).w(2600).h(1460).opacity(pulseAt(t, { from: 0.35 * st, to: 0.04 * st, period: 20000 })));
-class MzSky extends View {
-  init(_p, cx) { beat(this, cx, () => SKY.w !== this.w || SKY.h !== this.h || SKY.stars !== this.stars ? ORBIT_MS : SKY.stars > 0 ? SKY_STEP : Infinity); }
-  render() { return timed(this, () => { this.w = SKY.w; this.h = SKY.h; this.stars = SKY.stars; return skyStars(SKY.w, SKY.h, SKY.stars, Date.now()); }); }
-}
-
-const DOT = { colour: null, live: false };
-const carrierDot = (colour, live, t) => div().flex_none().w(6).h(6).rounded(3).bg(colour ?? P.muted).when(live, (e) => e.opacity(pulseAt(t, { from: 0.3, to: 1, period: 700 })));
-class MzDot extends View {
-  init(_p, cx) { beat(this, cx, () => DOT.colour !== this.colour || DOT.live !== this.live ? ORBIT_MS : DOT.live ? pulseStep(700) : Infinity); }
-  render() { return timed(this, () => { this.colour = DOT.colour; this.live = DOT.live; return carrierDot(DOT.colour, DOT.live, Date.now()); }); }
+    return ms == null ? el : el.child(carrierArt(mainLook(now), k, ms)); }
 }
 
 export class MossesPart {
@@ -553,15 +517,13 @@ export class MossesPart {
     try { this.mzNeon = cx.new(MzNeon); } catch (e) { this.mzNeon = null; }
     try { this.mzSceneV = cx.new(MzScene); } catch (e) { this.mzSceneV = null; }
     try { this.mzMain = cx.new(MzMain); } catch (e) { this.mzMain = null; }
-    try { this.mzSky = cx.new(MzSky); } catch (e) { this.mzSky = null; }
-    try { this.mzDot = cx.new(MzDot); } catch (e) { this.mzDot = null; }
     try { this.mzStatus = cx.new(MzStatus); } catch (e) { this.mzStatus = null; }
     try { this.mzWarp = cx.new(MzWarp); } catch (e) { this.mzWarp = null; }
     try { this.mzOrderIn = TextareaState.new({ placeholder: "메인 지령 · Enter 전송 · Shift+Enter 줄바꿈" }); this.mzOrderIn.set_auto_grow(3, 14);
       this.mzOrderIn.on("submit", (e, c2) => { if (e?.shift) return; try { const v = this.mzOrderIn.value(), t = enterOut(v, this.mzOrderIn.selected_range()?.start); if (t !== v) this.mzOrderIn.set_value(t); } catch {} this.mzOrderGo?.(c2); }); } catch (e) { this.mzOrderIn = null; } // 2026-12-12 Enter sends (the textarea takes the key itself: its submit, the newline it put in taken out), Shift+Enter is a new line // W1 the CARRIER screen's order (several lines)
     cx.timer.every(TICK_MS, (c) => {
       const m = this.mz;
-      if (!m || !this.isMosses() || shared("hansol.view") === "board") { SCENE.on = false; SCENE.statusOn = false; return; } // (the board shows no floor: nothing to move, the orbits' view stops too)
+      if (!m || !this.isMosses() || shared("hansol.view") === "board") { SCENE.on = false; return; } // (the board shows no floor: nothing to move, the orbits' view stops too)
       const now = Date.now();
       const cut = globalThis.__hudPhase, again = cut && now - (m.againAt ?? 0) > 1000; if (again) m.againAt = now;
       if (SCENE.asked || again || (cut && now - cut.t > 150)) { SCENE.asked = false; c.notify(); return; } // the App stopped the floor's last draw (office.js ph; no timer runs within a draw): once more at once, one stopped again within a second after 150 ms
@@ -710,9 +672,8 @@ export class MossesPart {
 
   // ---- the top band in the MOSSES layout (main.js band()): the mark, CLUSTER (back to every system), the menus MAIN and REPORT, the state counts, the link, the switches
   mzBand(list, x) {
-    const now = Date.now(), cur = starGroups(list).find((s) => s.key === shared("hansol.mzView")?.key), picked = shared("hansol.pick")?.state, cvOn = carrierOn(), rpOn = reportOn(), nRep = unreadNow(), vo = voiceNow();
+    const cur = starGroups(list).find((s) => s.key === shared("hansol.mzView")?.key), picked = shared("hansol.pick")?.state, cvOn = carrierOn(), rpOn = reportOn(), nRep = unreadNow(), vo = voiceNow();
     const fitAt = (w) => bandFit(w, { nRep, chips: x.states.map((st) => { const n = x.members(st.key).length; return [BAND_EN[st.key] ?? st.label, pad2(n), x.caret(n)]; }), linked: pad2(list.length), sw: !!x.sw, win: !!x.win }), fit = fitAt(this.bandW ?? 1920);
-    let hasHot = false;
     const crumb = (id, label, on, press, n = 0) => cutRow(h_flex().id(id).flex_none().items_center(), 24, 8, on ? NEON + "1c" : "#00000000", on ? NEON : "#00000000",
       h_flex().px(4).gap(5).items_center().child(div().whitespace_nowrap().text_size(11).font_weight(600).text_color(on ? NEON : P.muted).when(!!press, (e2) => e2.hover((s) => s.text_color(tn("#ffffff")))).child(label))
         .when(n > 0, (e2) => e2.child(div().flex_none().text_size(11).font_family(MONO).font_weight(700).text_color(FLAG_C).child(String(n)))))
@@ -723,12 +684,11 @@ export class MossesPart {
         .when(n > 0, (e2) => e2.child(div().flex_none().text_size(11).font_family(MONO).font_weight(700).text_color(FLAG_C).child(String(n)))));
     const chip = (st) => {
       const people = x.members(st.key), n = people.length, sel = picked === st.key && n > 0, hot = st.key === "blocked" && n > 0;
-      if (hot) hasHot = true;
       const color = st.key === "working" ? WORK : st.color;
       const dot = div().flex_none().w(7).h(7).rounded(4).bg(color), num = div().flex_none().text_size(13).font_family(MONO).font_weight(700).text_color(color).child(pad2(n));
       return cutRow(h_flex().id(`pill-${st.key}`).flex_none().items_center(), 28, 9, sel ? color + "22" : tn("#0a132399"), sel ? color : hot ? color + "88" : tn("#8fb4d82e"),
         h_flex().px(3).gap(7).items_center().tooltip(tipText(st.label)).when(n > 0, (el) => el.hover((s) => s.bg(color + "22")))
-          .child(hot ? dot.opacity(pulseAt(now, { from: 0.35, to: 1, period: 700 })) : dot)
+          .child(hot ? dot.loop("opacity", { from: 0.35, to: 1, period: 700 }) : dot)
           .when(fit.words, (el) => el.child(div().flex_none().text_size(11).font_weight(600).text_color(n ? P.ink : P.muted).child(BAND_EN[st.key] ?? st.label)))
           .child(num).when(!!x.caret(n), (el) => el.child(div().text_size(10).text_color(P.muted).child(x.caret(n)))))
         .when(n === 0, (el) => el.opacity(0.45)).when(n > 0, (el) => el.cursor_pointer())
@@ -740,7 +700,7 @@ export class MossesPart {
       h_flex().w(22).h(20).justify_center().items_center().hover((s) => s.bg(NEON + "22")).child(icon(name, 15, colour)));
     const root = h_flex().id("hud-band").size_full().px(16).gap(12).items_center().bg(tn("#0a1323")).rounded(R_OUT).border(1).border_color(tn("#8fb4d82e")).text_color(P.ink)
       .on_size_change((size, cx) => { const was = this.bandW ?? 1920, now = size?.width ?? was; this.bandW = now; if (fitAt(was) !== fitAt(now)) cx.notify(); })
-      .child(div().flex_none().w(22).h(22).child(svg(turnSrc("ring-seg", now, 9000)).absolute().w(22).h(22).text_color(NEON)).child(div().absolute().left(9).top(9).w(4).h(4).rounded(2).bg(tn("#ffffff"))))
+      .child(div().flex_none().w(22).h(22).child(svg(`${A}/ring-seg.svg`).absolute().w(22).h(22).text_color(NEON).spin(9000)).child(div().absolute().left(9).top(9).w(4).h(4).rounded(2).bg(tn("#ffffff"))))
       .child(div().flex_none().whitespace_nowrap().text_size(15).font_weight(700).text_color(tn("#f2f7fd")).child("MOSSES"))
       .child(h_flex().flex_none().ml(8).gap(6).items_center()
         .child(crumb("mz-crumb-cluster", "CLUSTER", !cur, cur ? () => {
@@ -752,7 +712,7 @@ export class MossesPart {
         .child(menu("mz-crumb-report", "REPORT", rpOn, () => (rpOn ? closeReportWindow() : openReport()), nRep))) // 2026-12-15 (user) the reports' own window; its number: unread
       .child(div().w(1).h(20).bg(tn("#8fb4d82e")).flex_none())
       .child(h_flex().flex_1().min_w(0).gap(6).items_center().children(x.states.map((st) => chip(st))))
-      .child(h_flex().flex_none().gap(6).items_center().child(div().w(6).h(6).rounded(3).bg(STATE.done.color).opacity(pulseAt(now, { from: 0.4, to: 1, period: 1600 }))).when(fit.link, (e) => e.child(cap(`Linked · ${pad2(list.length)}`, P.ink))))
+      .child(h_flex().flex_none().gap(6).items_center().child(div().w(6).h(6).rounded(3).bg(STATE.done.color).loop("opacity", { from: 0.4, to: 1, period: 1600 })).when(fit.link, (e) => e.child(cap(`Linked · ${pad2(list.length)}`, P.ink))))
       .when(!!x.sw, (el) => { const view = shared("hansol.view") === "board" ? "board" : "office";
         const seg = (key, label) => cutRow(h_flex().id(`view-${key}`).flex_none().items_center().cursor_pointer()
           .on_click(() => { setShared("hansol.view.at", Date.now()); setShared("hansol.view", key); }), 20, 6, view === key ? NEON + "26" : "#00000000", "#00000000",
@@ -767,7 +727,6 @@ export class MossesPart {
       .child(iconTool("hansol-settings", "settings", "화면 배치와 앱 설정", NEON)
         .on_mouse_down("left", (e, cx) => { this.setBox = e?.bounds ?? null; cx.stop_propagation(); })
         .on_click(() => this.openSettingsMenu()));
-    this.bandStep = Math.min(turnStep(9000), pulseStep(1600), hasHot ? pulseStep(700) : Infinity);
     if (x.win) root.child(x.win);
     return div().size_full().px(10).py(6).bg(tn("#050914")).child(root);
   }
@@ -942,10 +901,12 @@ export class MossesPart {
     const W = Math.max(0, left.width - this.fitMargin() - x0), H = left.height;
     // the view of space: the picture covers the floor, a layer of stars drifts across it (the carrier is under way)
     { const k = Math.max(left.width / 1920, left.height / 1200), st = mzTheme().stars;
-      Object.assign(SKY, { w: left.width, h: left.height, stars: st });
       shell.child(div().absolute().left(0).top(0).w(left.width).h(left.height).bg(tn("#01030c")).overflow_hidden()
         .child(backdrop(left.width, left.height, k)) // (2026-12-10 the colour theme's picture; the stars show as much as the theme wants)
-        .child(this.mzSky ?? skyStars(left.width, left.height, st, now))); }
+        .child(image(`${A}/stars.png`).absolute().top(0).w(1600).h(900).opacity(0.8 * st).loop("left", { from: 0, to: -260, period: 120000 }))
+        .child(image(`${A}/stars.png`).absolute().top(120).w(2240).h(1260).opacity(0.5 * st).loop("left", { from: -80, to: -620, period: 120000 }))
+        .child(image(`${A}/stars.png`).absolute().left(-420).top(-260).w(1920).h(1080).loop("opacity", { from: 0.05 * st, to: 0.4 * st, period: 14000 })) // the stars twinkle: two still layers that fade in and out at their own pace
+        .child(image(`${A}/stars.png`).absolute().left(260).top(-90).w(2600).h(1460).loop("opacity", { from: 0.35 * st, to: 0.04 * st, period: 20000 }))); }
     if (W < 360 || H < 240) return this.floorTail(shell, list, sel, left, termOn, cx);
 
     this.ph("mz-data");
@@ -1028,9 +989,8 @@ export class MossesPart {
           .on_hover((hv) => { if (m.pdrag?.on || m.rdrag?.on || m.cdrag?.on) return; if (hv) SCENE.hot = CARRIER; else if (SCENE.hot === CARRIER) SCENE.hot = null; }) // its lines lit (MzOrbit); a drag's own enter / leave changes nothing
           .on_mouse_down("left", (e, c2) => { c2.stop_propagation(); const p = e?.local_position; m.pdrag = m.rdrag = null; m.cdrag = hub && p ? { x: X + kx + p.x, y: SY + ky + p.y, gx: p.x - CW / 2, gy: p.y - CH / 2, on: false } : null; }) // (in the cluster a drag moves it: mzDragMove)
           .on_click((_e, c2) => { if (this.justDragged?.()) return; c2.stop_propagation(); if (!closeCarrier()) openMain(cur?.key); c2.notify(); }).child(this.mzMain ?? carrierArt(MAIN.look, K)));
-        Object.assign(DOT, { colour: cs.colour, live: !!cs.live });
         root.child(v_flex().id("mz-carrier-log").absolute().left(hub ? X + PW - plate.w : X + tx - (lw >= 180 ? 18 : 10) - plate.w).top(lw >= 180 ? TOP + 2 : hub ? SY + 6 : SY + ky + CH / 2 - 11).w(plate.w).gap(1).px(8).py(4).rounded(R_IN).bg(glassFill("b3")).border(1).border_color(tn("#8fb4d824"))
-          .child(h_flex().gap(6).items_center().child(this.mzDot ? div().flex_none().w(6).h(6).child(this.mzDot) : carrierDot(cs.colour, cs.live, now)).child(cap(plate.title, tn(PALE))).child(div().flex_1())
+          .child(h_flex().gap(6).items_center().child(div().flex_none().w(6).h(6).rounded(3).bg(cs.colour).when(cs.live, (e) => e.loop("opacity", { from: 0.3, to: 1, period: 700 }))).child(cap(plate.title, tn(PALE))).child(div().flex_1())
             .when(nRep > 0, (e) => e.child(div().id("mz-rep-badge").flex_none().cursor_pointer().tooltip(tipText(`안 읽은 보고서 ${nRep}건`, "누르면 보고서 창 열기")).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { c2.stop_propagation(); openReport(); }).child(cutTag(`REPORT ${pad2(nRep)}`, FLAG_C, 17, MONO)))) // 2026-12-12 unread flagship reports
             .child(cap(cs.text, cs.colour)))
           .children(asks.slice(0, askN).map((q, i) => div().id(`mz-ask-${i}`).truncate().text_size(10.5).font_weight(600).font_family(KO).text_color(amber).cursor_pointer().tooltip(tipText([nameOf(q.a), q.halt ? "멈춤" : "승인 대기"], "누르면 터미널 열기")).on_mouse_down("left", stop).on_click((_e, c2) => { c2.stop_propagation(); this.mzOpen(q.a, c2); }).child(`${q.s.title} · ${q.text}`))) // (B1: what it asks, in the log lines' place)
@@ -1043,7 +1003,6 @@ export class MossesPart {
     this.ph("mz-status");
     { const sx = X + (wide ? PW + 18 : 0), sy = wide ? TOP : SY, sh = H - sy - 12, bt = now - m.bootAt, first = firstDraw("mz-status", m.bootAt); // on start-up (boot) it appears (mz-ui.js appear): its outline, then its content
     const dFl = cvOn ? (m.ddrag?.x != null ? m.ddrag : shared("hansol.mzDrawerAt")) : null; // (C: the drawer docked in the status column's place, its panel folded, or dragged anywhere: hansol.mzDrawerAt)
-    SCENE.statusOn = !cvOn || !!dFl;
     if (!cvOn || dFl) root.child(v_flex().id("mz-status-col").absolute().left(sx).top(sy).w(RW).h(sh).opacity(first ? 0 : 1).transition("opacity", { delay: 600, duration: 400, easing: "ease-out" }) // the right column: the status panel, the full height (2026-12-03 the inbox was removed: approvals are answered in the terminal window)
       .child(this.mzStatus ? v_flex().flex_1().min_h(0).w_full().child(this.mzStatus) : this.mzStatusPanel()));
     if (!cvOn) { m.past = null; m.cvFx = null; }
@@ -1505,7 +1464,7 @@ export class MossesPart {
     const look = planetsFor(systems.map((s) => s.key)); // every work space its own planet (taken over the whole cluster, so it keeps it inside)
     m.plates = new Map(); // id -> its name plate as drawn (kept for the fade-out when the agent goes)
     SCENE.carry = null;
-    let menuAt = null, sceneStep = Infinity;
+    let menuAt = null;
     shown.map((_, i) => i).sort((p, q) => rooms[p].d - rooms[q].d).forEach((i) => { const s = shown[i]; // far systems first: the near ones are drawn over them
       const fa = ships[i], rg2 = orbitGroups(s.rings.flat().filter((a) => a.id !== fa?.id)); // 2026-12-12 the flagship is a ship, not a satellite: off the rings
       if (m.fireReq?.[0] === i) { const ids = rg2.flat().filter(reachable).map((a) => a.id); mzFire(fa?.id ?? null, ids, fa ? ids : [], m.fireReq[1]); m.fireReq = null; } // (no mzBusy: MzOrbit wakes itself by fxUntil; a busy floor for the slowed minute cut its frames) // (review: fire)
@@ -1530,8 +1489,7 @@ export class MossesPart {
         flagSpots.push({ id: fa.id, ship, x: fx, y: fy, k: fk, st, at: m.flagAt.get(fa.id) });
         const open = (c2) => { c2.stop_propagation(); this.mzOpen(fa, c2); }, tip = tipText([nameOf(fa).startsWith("기함") ? nameOf(fa) : `기함 ${nameOf(fa)}`, STAND[stand] ?? STATE[stand].label], "누르면 터미널 열기"); // 2026-12-12 W3 (user): the ship always opens its own terminal (orders and reports: the CARRIER screen)
         flagEls.push(() => div().id(`mz-fh-${fa.id}`).absolute().left(fx - fw / 2).top(fy - fh / 2).w(fw).h(fh).cursor_pointer().tooltip(tip).on_hover((hv) => { if (hv) SCENE.hot = fa.id; else if (SCENE.hot === fa.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { SCENE.hot = null; open(c2); })); } // (hot cleared on open: the window may cover the ship, its pointer-leave never comes) // (no text on the floor, user 2026-12-12: the ship alone; its state is in its lights)
-      sceneStep = Math.min(sceneStep, pulseStep(7000));
-      put((t) => image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(pulseAt(t, { from: 0.2, to: 0.36, period: 7000 })));
+      put(() => image(`${A}/glow-blue.png`).absolute().left(cx0 - R * 2.6).top(cy0 - R * 2.6).w(R * 5.2).h(R * 5.2).opacity(0.3).loop("opacity", { from: 0.2, to: 0.36, period: 7000 }));
       const moving = pd?.key === s.key;
       put(() => image(`${A}/planet-${look.get(s.key)}.png`).absolute().left(cx0 - IMG / 2).top(cy0 - IMG / 2).w(IMG).h(IMG).opacity(moving ? 0.3 : dim));
       if (!liveLines && !shut) for (const [path, colour] of orbitLines(orbit, ringsAr(A1, A2, R, nr, SCENE.tilt), SCENE.tilt)) put(() => globalThis.window.paint_path(path, colour).absolute().left(0).top(0).w(w).h(h)); // (turning the plane: the moons' view draws them)
@@ -1564,18 +1522,17 @@ export class MossesPart {
         const caught = born ? now - born - FLY_MS : null; // (since its satellite was caught by the orbit: the plate comes then)
         if (caught != null && caught >= 0 && caught < FX_MS) put(() => div().id(`mz-lf-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).opacity(caught < 700 ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
           .child(appear(`mz-lt-${a.id}`, lw, hh, caught < 120, null, { c: 8, line: NEON, fill: null, ms: 650 }))); // a new agent's plate: its outline appears first (mz-ui.js appear), then gives way to the plate
-        if (work) sceneStep = Math.min(sceneStep, pulseStep(1100), pulseStep(700));
-        put((t) => v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? tn("#12304af2") : isAsk ? tn("#2a1c0cd0") : work ? shade(WORK, 0.18) + "c4" : st.key === "done" ? tn("#0b2a1bc8") : "#00000000").border(1).border_color(on ? NEON : isAsk ? amber + "cc" : work ? WORK + "55" : st.key === "done" ? STATE.done.color + "88" : "#00000000").cursor_pointer()
+        put(() => v_flex().id(`mz-l-${a.id}`).absolute().left(lx0).top(ly).w(lw).h(hh).pl(13).pr(10).justify_center().gap(2).rounded(R_IN).bg(on ? tn("#12304af2") : isAsk ? tn("#2a1c0cd0") : work ? shade(WORK, 0.18) + "c4" : st.key === "done" ? tn("#0b2a1bc8") : "#00000000").border(1).border_color(on ? NEON : isAsk ? amber + "cc" : work ? WORK + "55" : st.key === "done" ? STATE.done.color + "88" : "#00000000").cursor_pointer()
           .opacity(caught != null && caught < 120 ? 0 : 1).transition("opacity", { duration: 300, delay: 500, easing: "ease-out" }) // a new agent's plate: it comes after its outline (below)
           .children([flashFx(`mz-lfx-${a.id}`, a.id, m.stAt?.get(a.id)?.at, (m.flashSeen ??= new Map()), colr)].filter(Boolean)) // a state change: a glow that fades
-          .child(div().absolute().left(2).top((hh - Math.min(28 * zk, hh - 6)) / 2).w(work ? 3 : 2).h(Math.min(28 * zk, hh - 6)).bg(colr + (idle ? "55" : "dd")).when(work, (e2) => e2.opacity(pulseAt(t, { from: 0.35, to: 1, period: 1100 }))))
+          .child(div().absolute().left(2).top((hh - Math.min(28 * zk, hh - 6)) / 2).w(work ? 3 : 2).h(Math.min(28 * zk, hh - 6)).bg(colr + (idle ? "55" : "dd")).when(work, (e2) => e2.loop("opacity", { from: 0.35, to: 1, period: 1100 })))
           .tooltip(tipText(nameOf(a), "누르면 터미널 열기"))
           .hover((h2) => h2.bg(tn("#15294af5")).border_color(NEON)).on_hover((hv) => { if (hv) SCENE.hot = a.id; else if (SCENE.hot === a.id) SCENE.hot = null; })
           .on_mouse_down("left", (_e, c2) => c2.stop_propagation()).on_click((_e, c2) => { c2.stop_propagation(); this.mzOpen(a, c2); })
-          .children(tight ? [h_flex().gap(6).items_center().overflow_hidden().child(div().flex_none().w(6).h(6).rounded(3).bg(colr).when(work, (e2) => e2.opacity(pulseAt(t, { from: 0.3, to: 1, period: 700 }))))
+          .children(tight ? [h_flex().gap(6).items_center().overflow_hidden().child(div().flex_none().w(6).h(6).rounded(3).bg(colr).when(work, (e2) => e2.loop("opacity", { from: 0.3, to: 1, period: 700 })))
             .child(div().flex_1().min_w(0).truncate().text_size(big ? 12.5 : 11.5 * zk).font_family(KO).font_weight(600).text_color(isAsk ? tn("#ffd9a8") : idle ? tn("#aab6c6") : tn("#f2f7fd")).child(task || nameOf(a)))
             .child(div().flex_none().text_size(10).font_family(MONO).text_color(tn("#6d83a3")).child(`T${a.tab || "-"}`))] : [div().truncate().text_size(big ? 13.5 : 12.5 * zk).font_family(KO).font_weight(600).text_color(isAsk ? tn("#ffd9a8") : idle ? tn("#aab6c6") : tn("#f2f7fd")).child(task || nameOf(a)),
-            h_flex().gap(6).items_center().overflow_hidden().child(div().flex_none().w(6).h(6).rounded(3).bg(colr).when(work, (e2) => e2.opacity(pulseAt(t, { from: 0.3, to: 1, period: 700 })))).child(div().flex_none().whitespace_nowrap().text_size(10.5 * zk).font_family(KO).font_weight(work || st.key === "done" ? 700 : 400).text_color(colr).child(st.label))
+            h_flex().gap(6).items_center().overflow_hidden().child(div().flex_none().w(6).h(6).rounded(3).bg(colr).when(work, (e2) => e2.loop("opacity", { from: 0.3, to: 1, period: 700 }))).child(div().flex_none().whitespace_nowrap().text_size(10.5 * zk).font_family(KO).font_weight(work || st.key === "done" ? 700 : 400).text_color(colr).child(st.label))
             .child(div().min_w(0).truncate().text_size(10.5 * zk).font_family(KO).text_color(P.muted).child(this.elapsedText?.(a) ?? "")).child(div().flex_1())
             .when(Number(a.helpers) > 0, (e2) => e2.child(cap(`서브 ${a.helpers}`, NEON))).when(Number(a.shells) > 0, (e2) => e2.child(cap(`셸 ${a.shells}`, SHELL_C))).when(!!a.parent_id, (e2) => e2.child(cap("↳ 연계", NEON)))
             .child(div().flex_none().text_size(10).font_family(MONO).text_color(tn("#6d83a3")).child(`T${a.tab || "-"}`))]));
@@ -1588,8 +1545,8 @@ export class MossesPart {
       put(() => v_flex().id(`mz-l-${id}`).absolute().left(g.lx).top(g.ly).w(g.lw).h(g.lh - 8).pl(13).justify_center().opacity(now - g.at < 40 ? 1 : 0).transition("opacity", { duration: 600, easing: "ease-in" })
         .child(div().absolute().left(2).top((g.lh - 8 - 28) / 2).w(2).h(28).bg(ROSE)).child(div().truncate().text_size(12.5).font_family(KO).font_weight(600).text_color(tn("#f2f7fd")).child(g.text)).child(cap("연결 종료", ROSE)));
     this.mzTop = menuAt ? this.mzCallout(x, y, ...menuAt, w, h) : null;
-    const box = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(); SCENE.els = els; SCENE.sceneStep = sceneStep; // 2026-12-16 (#47) only told here what to draw: MzScene makes it, a draw of its own with its own share of the App's 50 ms
-    root.child(this.mzSceneV ? box.child(this.mzSceneV) : box.children(els.map((make) => make(now))));
+    const box = div().absolute().left(x).top(y).w(w).h(h).overflow_hidden(); SCENE.els = els; // 2026-12-16 (#47) only told here what to draw: MzScene makes it, a draw of its own with its own share of the App's 50 ms
+    root.child(this.mzSceneV ? box.child(this.mzSceneV) : box.children(els.map((make) => make())));
     m.look = look;
     { const ids = new Set(systems.map((s) => this.mzFlagOf(s)?.id)), view = cur?.key ?? "", last = (m.flagLast ??= new Map()); // 2026-12-12 user: a flagship gone (disbanded, ended, its work space gone) is recalled home
       for (const [id, f] of last) if (!ids.has(id)) { if (f.view === view) mzRecall(f); last.delete(id); m.flagAt?.delete(id); } // (seen in another view: no flight; back later: it flies out again)
@@ -1609,14 +1566,12 @@ export class MossesPart {
     const RANK = { blocked: 0, working: 1, done: 2, idle: 3, shell: 4 }, PAD = 16, k = Math.max(W / 1920, H / 1200);
     const CW = W - PAD * 2, colW = Math.max(300, Math.min(440, systems.length ? (CW - 12 * (systems.length - 1)) / systems.length : CW));
     const tag = (text, colour) => cutTag(text, colour);
-    let boardStep = Infinity;
     const card = (a) => {
       const st = stateOf(a), ask = a.status === "blocked", on = a.id === sel, task = taskOf(a), past = pastWork(hist[a.id], task, 2);
-      boardStep = Math.min(boardStep, stateBarStep(st.key));
       return h_flex().id(`mzb-c-${a.id}`).relative().flex_none().w_full().gap(10).items_start().px(10).py(9).rounded(R_IN).cursor_pointer().child(sheen(R_IN, 18)) // (2026-12-10 glass)
         .bg(on ? tn("#12304af2") : CARD_BG[st.key] ?? glassFill()).border(1).border_color(on ? NEON : CARD_EDGE[st.key] ?? glassRim()).opacity(st.key === "idle" && !on ? 0.72 : 1).hover((s) => s.bg(tn("#15294af0")).border_color(NEON))
         .on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); this.mzOpen(a, c); })
-        .child(stateBar(st.key, false, now))
+        .child(stateBar(st.key))
         .child(v_flex().flex_1().min_w(0).gap(4)
           .child(div().max_h(40).overflow_hidden().text_size(13.5).font_family(KO).font_weight(600).text_color(ask ? tn("#ffd9a8") : st.key === "working" ? tn("#ffffff") : tn("#c9d3df")).child(task || nameOf(a)))
           .child(h_flex().gap(7).items_center().overflow_hidden().child(tag(st.key === "working" ? `● ${st.label}` : st.label, sc(st.key))).child(div().flex_none().text_size(11).font_family(MONO).text_color(tn("#b9cbe0")).child(`T${a.tab || "-"}`))
@@ -1644,21 +1599,19 @@ export class MossesPart {
       .child(backdrop(W, H, k, 0.8)) // (no drifting star layers on the board)
       .child(h_flex().id("mzb-cols").absolute().left(PAD).top(PAD).w(CW).h(H - PAD * 2).gap(12).items_start().overflow_x_scroll()
         .children(systems.length ? systems.map(column) : [div().p(20).text_size(13).font_family(KO).text_color(P.muted).child("표시할 에이전트 없음")]));
-    this.mzBoardStep = boardStep;
     return root;
   }
 
   // ---- the status panel (the right column): every agent at a glance, what it does now and what it did.
   // It reads what the floor publishes: shared "hansol.mzBoard" (the agents) and "hansol.mzHist" (id -> [{ at, text, done }], the work titles as they changed).
   mzStatusPanel() {
-    const now = Date.now(), rows = shared("hansol.mzBoard")?.rows ?? [], hist = shared("hansol.mzHist") ?? {}, amber = STATE.blocked.color, hm = (ms) => hms(ms).slice(0, 5);
+    const rows = shared("hansol.mzBoard")?.rows ?? [], hist = shared("hansol.mzHist") ?? {}, amber = STATE.blocked.color, hm = (ms) => hms(ms).slice(0, 5);
     const groups = []; for (const r of rows) { let g = groups.find((x) => x.space === r.space); if (!g) groups.push((g = { space: r.space, rows: [] })); g.rows.push(r); }
     const open = (r) => { if (r.address) openTerminalWindow(r.address, r.name); else setShared("hansol.mosses", { cmd: `openid:${r.id}`, at: Date.now() }); };
     const chip = (text, colour) => cutTag(text, colour), seen = (this.flashSeen ??= new Map());
     this.flashUntil = Math.max(0, ...rows.map((r) => r.chg || 0)) + 2000;
     const body = v_flex().id("mzs-body").flex_1().min_h(0).overflow_y_scroll().px(10).pb(10).gap(4);
     const folded = shared("hansol.mzFold") ?? {}; // { work space: true }: folded to one box (2026-12-15 user), kept over a restart
-    let motionStep = Infinity;
     for (const g of groups) {
       const shut = !!folded[g.space], key = String(g.space);
       body.child(h_flex().id(`mzs-h-${key}`).flex_none().h(34).gap(8).items_end().pb(5).cursor_pointer().tooltip(tipText(shut ? "펼치기" : "접기")).on_mouse_down("left", (_e, c) => c.stop_propagation())
@@ -1666,11 +1619,10 @@ export class MossesPart {
         .child(cap(shut ? "▸" : "▾", NEON)).child(div().text_size(14).font_weight(600).text_color(bn("#f2f7fd")).child(String(g.space || "—"))).child(cap(`${g.rows.length} AGENTS`, bn("#8fa4bf"))).child(div().flex_1().h(1).mb(4).bg(RULE)));
       if (shut) { body.child(foldBox(key, g.rows, open)); continue; }
       for (const r of g.rows) { const st = STATE[r.st] ?? STATE.idle, past = pastWork(hist[r.id], r.task, 2), leader = r.parent ? rows.find((x) => x.id === r.parent) : null, w0 = past[0] ? plainTask(past[0].text) : "", now0 = /^[….\s]*$/.test(w0) ? "" : w0; // (now0: a read cut right after a message's head leaves only "…")
-        motionStep = Math.min(motionStep, stateBarStep(st.key));
         body.child(h_flex().id(`mzs-${r.id}`).flex_none().ml(leader ? 16 : 0).gap(10).items_start().px(10).py(8).rounded(R_IN).bg(CARD_BG[r.st] ?? bn("#0b1526") + "99").border(1).border_color(CARD_EDGE[r.st] ?? tn("#8fb4d824")).opacity(r.st === "idle" ? 0.72 : 1).when(!!r.flag, (e2) => e2.border_color(FLAG_C + "b3")).cursor_pointer()
           .hover((s) => s.bg(bn("#15294acc")).border_color(NEON)).on_hover((hv) => { if (hv) SCENE.hot = r.id; else if (SCENE.hot === r.id) SCENE.hot = null; }).on_mouse_down("left", (_e, c) => c.stop_propagation()).on_click((_e, c) => { c.stop_propagation(); open(r); })
           .children([flashFx(`mzs-fx-${r.id}`, r.id, r.chg, seen, sc(r.st))].filter(Boolean))
-          .child(stateBar(st.key, false, now))
+          .child(stateBar(st.key))
           .child(v_flex().flex_1().min_w(0).gap(4)
             .child(div().max_h(40).overflow_hidden().text_size(14).font_family(KO).font_weight(600).text_color(r.st === "blocked" ? bn("#ffd9a8") : r.st === "working" ? bn("#ffffff") : r.st === "done" ? bn("#e3f9e8") : bn("#c9d3df")).child(r.task || r.name))
             .child(h_flex().gap(7).items_center().overflow_hidden().when(!!r.flag, (e2) => e2.child(flagBadge())).child(r.st === "done" ? cutTag(`✓ ${st.label}`, sc(r.st), 17, KO, true) : chip(r.st === "working" ? `● ${st.label}` : st.label, sc(r.st)))
@@ -1687,7 +1639,6 @@ export class MossesPart {
       }
     }
     if (!rows.length) body.child(div().py(20).text_size(12.5).font_family(KO).text_color(bn("#8fa4bf")).child("표시할 에이전트 없음"));
-    this.motionStep = motionStep;
     return glass(v_flex().id("mz-status").flex_1().min_h(0).w_full(), R_OUT, { fill: bn("#0b1526") }).overflow_hidden().on_mouse_down("left", (_e, c2) => c2.stop_propagation())
       .child(h_flex().flex_none().h(40).px(12).gap(8).items_center().border_b(1).border_color(RULE)
         .child(div().text_size(14).font_weight(600).text_color(bn("#f2f7fd")).child("AGENT STATUS")).child(cap("지금 하는 일 · 지금까지 한 일", bn("#8fa4bf"))).child(div().flex_1())
