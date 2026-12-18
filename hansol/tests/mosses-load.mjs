@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 // The MOSSES modules in node, the App's own modules stubbed (used by scene_finite and flag_launch). Every path point and place that is not finite is noted in BAD;
 // the App's commands in RUNS, hc send in SENDS.
-const SRC = new URL("../mods/hansol/", import.meta.url), MODS = ["mosses.js", "mosses-model.js", "mz-ui.js", "common.js", "mz-command.js", "mz-report.js", "mz-deliver.js", "mz-voice.js", "terminal-window.js", "mosses-ships.js", "mz-carrier-art.js", "mz-fire.js", "ui-log.js"].filter((f) => existsSync(new URL(f, SRC)));
+const SRC = new URL("../mods/hansol/", import.meta.url), MODS = ["mosses.js", "mosses-model.js", "mz-ui.js", "mz-motion.js", "common.js", "mz-command.js", "mz-report.js", "mz-deliver.js", "mz-voice.js", "terminal-window.js", "mosses-ships.js", "mz-carrier-art.js", "mz-fire.js", "ui-log.js"].filter((f) => existsSync(new URL(f, SRC)));
 export const STUB = `
 export const BAD = [];
 const fin = (v) => typeof v !== "number" || Number.isFinite(v), note = (what) => { if (BAD.length < 5) BAD.push(what + " @ " + new Error().stack.split("\\n").slice(3, 5).join(" | ")); };
@@ -33,11 +33,11 @@ export async function loadMosses(...names) {
   writeFileSync(join(dir, "stub.mjs"), STUB);
   for (const f of MODS) { let t = readFileSync(new URL(f, SRC), "utf8").replace(/from "(gpui-kit|gpui-base|herdr|\.\/ui\.js|\.\/panel\.js|\.\/icons\.js|\.\/mosses-warp\.js|\.\/actions\.js|\.\/approve\.js|\.\/ui-rules\.js)"/g, 'from "./stub.mjs"');
     if (f === "mosses.js") t += `\nexport { ${names.join(", ")} };\n`; writeFileSync(join(dir, f), t); }
-  { const t = readFileSync(new URL("main.js", SRC), "utf8"), used = [...t.matchAll(/^import \{([^}]*)\} from "(?!\.\/(?:actions|common)\.js)/gm)].flatMap((x) => x[1].split(",").map((n) => n.trim().split(" as ")[0]).filter(Boolean)); // main.js for its items(): everything but actions.js and common.js is a blank
+  { const t = readFileSync(new URL("main.js", SRC), "utf8"), used = [...t.matchAll(/^import \{([^}]*)\} from "(?!\.\/(?:actions|common|mz-motion)\.js)/gm)].flatMap((x) => x[1].split(",").map((n) => n.trim().split(" as ")[0]).filter(Boolean)); // main.js for its items(): everything but actions.js, common.js and mz-motion.js is a blank
     writeFileSync(join(dir, "main-stub.mjs"), `const blank = () => { const px = new Proxy(function () {}, { get: (f, p) => p === "prototype" ? f.prototype : p === Symbol.toPrimitive ? () => "" : px, apply: () => px }); return px; };
 export const HOST = { agents: [], terminals: [] }; export { shared, setShared, spaces } from "./stub.mjs"; export class View {} export const agents = () => HOST.agents, terminals = () => HOST.terminals, panes = () => [];
 export const ${[...new Set(used)].filter((n) => !["shared", "setShared", "spaces", "View", "agents", "terminals", "panes"].includes(n)).map((n) => `${n} = blank()`).join(", ")};`);
-    writeFileSync(join(dir, "actions.js"), readFileSync(new URL("actions.js", SRC))); writeFileSync(join(dir, "main.js"), t.replace(/from "(?!\.\/(?:actions|common)\.js)[^"]+"/g, 'from "./main-stub.mjs"')); }
+    writeFileSync(join(dir, "actions.js"), readFileSync(new URL("actions.js", SRC))); writeFileSync(join(dir, "main.js"), t.replace(/from "(?!\.\/(?:actions|common|mz-motion)\.js)[^"]+"/g, 'from "./main-stub.mjs"')); }
   const main = await import(pathToFileURL(join(dir, "main.js")).href), { HOST } = await import(pathToFileURL(join(dir, "main-stub.mjs")).href);
   const m = await import(pathToFileURL(join(dir, "mosses.js")).href), again = await import(pathToFileURL(join(dir, "mz-deliver.js")).href + "?again"), tw = await import(pathToFileURL(join(dir, "terminal-window.js")).href), s = await import(pathToFileURL(join(dir, "stub.mjs")).href);
   const vo = await import(pathToFileURL(join(dir, "mz-voice.js")).href); rmSync(dir, { recursive: true, force: true });

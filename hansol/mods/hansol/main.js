@@ -17,6 +17,7 @@ import { OfficePart, GUILD, MOSSES } from "./office.js";
 import { isMz, appear, tn, mzTheme } from "./mz-ui.js";
 import { THEMES, themeFor, toneOf, tipText } from "./mosses-model.js";
 import { MossesPart } from "./mosses.js";
+import { MOTION_MS, pulseAt, pulseStep } from "./mz-motion.js";
 import { voiceInit, voiceToggle } from "./mz-voice.js";
 import { flushUi, watchDraw } from "./ui-log.js";
 import { terminalWindowHead, terminalWindowGrip, terminalWindowEdge, terminalResizeSurface } from "./terminal-window.js";
@@ -66,8 +67,9 @@ class AgentHud extends View {
     if (role === "git-resize") return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     if (role === "band") { cx.timer.every(5000, () => flushUi()); // (one copy writes for all of them)
-      cx.timer.every(200, (cx) => { if (this._drawAt) cx.notify(); }); } // (its draw was stopped, ui-log.js watchDraw: once more; it waited for the next change)
+      let last = 0; cx.timer.every(16, (c) => { if (herdrWindow()?.visible === false) return; const t = Date.now(), wait = this._drawAt ? MOTION_MS : (this.bandStep ?? Infinity); if (Math.floor(t / wait) === Math.floor(last / wait)) return; last = t; c.notify(); }); } // (same MOTION_MS clock as MOSSES views; retries stopped draws too)
     if (role !== "band") cx.timer.every(30000, (cx) => cx.notify());
+    if (role === "board" || role === "office") { let last = 0; cx.timer.every(16, (c) => { if (herdrWindow()?.visible === false || !this.isMosses() || (role === "office" && shared("hansol.view") !== "board")) return; const t = Date.now(), wait = this.mzBoardStep ?? Infinity; if (Math.floor(t / wait) === Math.floor(last / wait)) return; last = t; c.notify(); }); }
     if (role === "office") this.mzStartTimer(cx); // 2026-11-26 the MOSSES layout's clock (mosses.js): from init, so it runs whether or not a draw happens
     if (role === "office") cx.timer.every(2000, (cx) => this.mzKeep(cx)); // 2026-12-17 (#106) flagships, orders, reports and approvals, whatever is drawn (mosses.js)
     if (role === "office") { voiceInit(); cx.timer.every(400, (cx) => cx.spawn((c2) => this.mzVoice(c2))); } // 2026-12-17 (#129) orders by voice (mz-voice.js): off till asked for
@@ -335,6 +337,8 @@ class AgentHud extends View {
     // ★103-2 (2nd): 1 person -> straight to them; 2+ -> a list under the chip (name, room, time in that state); pick one -> that person. Click outside / Esc closes (popup).
     if (this.isMosses()) return this.mzBand(list, { members, states: [...STATES, SHELL_STATE], caret: (n) => (showCaret(n) ? CARET : ""), // 2026-11-26 the MOSSES band (mosses.js)
       sw: props()?.switch ? this.viewSwitch(t, tight) : null, win: props()?.buttons && herdrWindow().buttons ? this.windowButtons(t) : null });
+    const now = Date.now();
+    this.bandStep = count("blocked") > 0 ? pulseStep(700) : Infinity;
     const pill = (st) => {
       const n = count(st.key), cur = shared("hansol.pick");
       const pos = picked === st.key && n > 1 ? chipPeople(members(st.key), st.key).findIndex((a) => a.id === cur?.id) + 1 : 0;
@@ -345,9 +349,9 @@ class AgentHud extends View {
         .on_mouse_down("left", (e) => { this.chipBox = e?.bounds ?? null; })
         .on_size_change((size) => { const w = Math.round(size?.width ?? 0), prev = shared("hansol.chipw") ?? {}; if (w > 0 && prev[st.key] !== w) setShared("hansol.chipw", { ...prev, [st.key]: w }); }) // 15th E3: each chip's real width (room.js adds them up for a command)
         .on_click((e) => this.pressChip(st, members(st.key), e))
-        .child(st.key === "blocked" && n > 0 ? this.stateMark(st, 26).loop("opacity", { from: 0.55, to: 1, period: 700 }) : this.stateMark(st, 26)) // ★92 waiting approvals pulse in the band (a native loop, no redraw)
+        .child(st.key === "blocked" && n > 0 ? this.stateMark(st, 26).opacity(pulseAt(now, { from: 0.55, to: 1, period: 700 })) : this.stateMark(st, 26)) // ★92 waiting approvals pulse in the band (stepped on MOTION_MS)
         .when(!narrow, (el) => el.child(div().text_size(UI.text.chip).font_weight(700).text_color(P.ink).child(st.label)))
-        .child(st.key === "blocked" && n > 0 ? div().text_size(UI.text.count).font_weight(800).text_color(st.color).child(String(n)).loop("opacity", { from: 0.55, to: 1, period: 700 }) : div().text_size(UI.text.count).font_weight(800).text_color(st.color).child(String(n)))
+        .child(st.key === "blocked" && n > 0 ? div().text_size(UI.text.count).font_weight(800).text_color(st.color).child(String(n)).opacity(pulseAt(now, { from: 0.55, to: 1, period: 700 })) : div().text_size(UI.text.count).font_weight(800).text_color(st.color).child(String(n)))
         .when(pos > 0, (el) => el.child(div().text_size(UI.text.small).text_color("#a8a396").child(`${pos}/${n}`))) // ★104 V8: the "3/5" place is a faint figure (it is not the count)
         .when(showCaret(n), (el) => el.child(div().text_size(UI.text.small).text_color(P.muted).child(CARET))); // ★103 polish: 2+ people -> a press opens the list
     };

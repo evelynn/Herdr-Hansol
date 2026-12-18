@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadMosses } from "./mosses-load.mjs";
 
-test("MOTION_MS is 100, NEON_MS matches it, and LINES_MS is a multiple of it", async () => {
+test("MOTION_MS is 200, NEON_MS matches it, and LINES_MS is a multiple of it", async () => {
   const { MOTION_MS, NEON_MS, NEON_STEP, NEON_LAP, LINES_MS } = await loadMosses("MOTION_MS", "NEON_MS", "NEON_STEP", "NEON_LAP", "LINES_MS");
-  assert.equal(MOTION_MS, 100);
+  assert.equal(MOTION_MS, 200);
   assert.equal(NEON_MS, MOTION_MS);
   assert.equal(NEON_STEP, NEON_MS);
   assert.equal(NEON_LAP % NEON_MS, 0);
@@ -12,19 +12,19 @@ test("MOTION_MS is 100, NEON_MS matches it, and LINES_MS is a multiple of it", a
   assert.equal(LINES_MS % MOTION_MS, 0);
 });
 
-test("moons() step picks 100, 200, or 300 ms by fastest moon speed", async () => {
+test("moons() step picks 200, 400, or 600 ms by fastest moon speed", async () => {
   const { MzMoons, SCENE } = await loadMosses("MzMoons", "SCENE");
   const v = new MzMoons();
   const body = (period) => ({ si: 0, k: 0, cx: 500, cy: 450, R: 50, phase: 0, period, z: 16, born: 0, sel: false, a: { id: "u0", status: "idle", labels: {} } });
   Object.assign(SCENE, { on: true, w: 1000, h: 900, tilt: 0.42, yaw: 0, orbits: [], hot: null, fx: 0 });
   const stepFor = (period) => { SCENE.bodies = [body(period)]; return v.moons(1800000000000).step; };
-  assert.equal(stepFor(400), 300, "slow moon -> 300 ms");
-  assert.equal(stepFor(200), 200, "medium moon -> 200 ms");
-  assert.equal(stepFor(60), 100, "fast moon -> 100 ms");
-  for (const period of [10, 30, 80, 150, 220, 300, 500]) assert.ok([100, 200, 300].includes(stepFor(period)), `period ${period}`);
+  assert.equal(stepFor(500), 600, "slow moon -> 600 ms");
+  assert.equal(stepFor(400), 400, "medium moon -> 400 ms");
+  assert.equal(stepFor(200), 200, "fast moon -> 200 ms");
+  for (const period of [10, 30, 80, 150, 220, 300, 500]) assert.ok([200, 400, 600].includes(stepFor(period)), `period ${period}`);
 });
 
-test("steady state with working flagship neon, moons, and orbit draws on at most 105 distinct timestamps in 10 s", async () => {
+test("steady state with working flagship neon, moons, and orbit draws on at most 55 distinct timestamps in 10 s", async () => {
   const { MossesPart, MzMoons, MzNeon, MzOrbit, SCENE, SHARED, BAD, div } = await loadMosses("MzMoons", "MzNeon", "MzOrbit", "SCENE");
   const units = ["working", "working", "idle"].map((status, i) => ({ id: "u" + i, status, title: "t", tab: i + 1, space: "One", island_title: "One", source: "app", address: "a" + i, labels: {} }));
   const s = { key: "app:One", title: "One", units, rings: units.map((a) => [a]), tabs: units.map((a) => ({ ids: [a.id] })) };
@@ -40,8 +40,8 @@ test("steady state with working flagship neon, moons, and orbit draws on at most
     run(1000); at.clear(); draws.fill(0);
     run(10000);
     assert.ok(draws.every((n) => n > 0), `all three layers drew: ${draws}`);
-    assert.ok(at.size <= 105, `${at.size} distinct draw timestamps in 10 s (expected <= 105)`);
-    assert.ok(at.size >= 90, `${at.size} distinct draw timestamps in 10 s (still animating)`);
+    assert.ok(at.size <= 55, `${at.size} distinct draw timestamps in 10 s (expected <= 55)`);
+    assert.ok(at.size >= 45, `${at.size} distinct draw timestamps in 10 s (still animating)`);
     assert.deepEqual(BAD, []);
   } finally { Date.now = real; }
 });

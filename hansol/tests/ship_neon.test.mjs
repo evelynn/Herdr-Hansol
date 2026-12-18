@@ -56,33 +56,36 @@ test("the neon's paths: all built in the first lap at the clock's ticks, none af
   const { MzNeon, SCENE, beat, neonPaths, NEON_LAP, NEON_MS } = await loadMosses("MzNeon", "SCENE", "beat", "neonPaths", "NEON_LAP", "NEON_MS"), real = Date.now, v = new MzNeon(); let clock = 1800000000000, tick, draws = 0; Date.now = () => clock;
   try { Object.assign(SCENE, { on: true, w: 1000, h: 900, fxUntil: 0, bodies: [], flagSpots: [{ id: "f", ship: 0, x: 200, y: 200, k: 0.96, st: "working", at: 0 }] });
     beat(v, { timer: { every: (_ms, f) => { tick = f; } } }, () => NEON_MS); const go = (ms, late) => { for (const end = clock + ms; clock < end; clock += 16 + late(clock)) tick({ notify: () => { draws++; v.draw(); } }); };
-    go(NEON_LAP + 100, () => 0); const at = () => [...neonPaths.values()].at(-1), first = [...at()]; assert.equal(first.length, NEON_LAP / NEON_MS); assert.ok(first.every(Boolean), "every step"); draws = 0; go(NEON_LAP * 20, (t) => t % 7); // (a timer a little late each time)
-    assert.ok(draws > 420, draws + " draws"); assert.equal(at().length, first.length); first.forEach((p, i) => assert.equal(at()[i], p, "the same paths"));
+    go(NEON_LAP + 200, () => 0); const at = () => [...neonPaths.values()].at(-1), first = [...at()]; assert.equal(first.length, NEON_LAP / NEON_MS); assert.ok(first.every(Boolean), "every step"); draws = 0; go(NEON_LAP * 20, (t) => t % 7); // (a timer a little late each time)
+    assert.ok(draws > 210, draws + " draws"); assert.equal(at().length, first.length); first.forEach((p, i) => assert.equal(at()[i], p, "the same paths"));
     const one = SCENE.flagSpots[0]; SCENE.flagSpots = [one, { ...one, id: "g", ship: 1, x: 500 }]; v.draw(); assert.equal(at().filter(Boolean).length, 1, "another at work: its own"); assert.ok(first.every((p, i) => [...neonPaths.values()][0][i] === p), "the first ship's are kept");
     SCENE.flagSpots = [{ ...one, x: 260 }]; v.draw(); assert.equal(at().filter(Boolean).length, 1, "moved: from the beginning"); for (let x = 300; x < 330; x++) { SCENE.flagSpots = [{ ...one, x }]; v.draw(); } assert.equal(neonPaths.size, 8, "not more and more");
   } finally { Date.now = real; }
 });
 
 test("each state's outline: amber and quick for a decision, green and calm for a report, none of these at work (its neon: above) or idle", async () => {
-  const { flagSprite, LOG } = await loadMosses("flagSprite"), lines = {};
-  for (const st of ["blocked", "done", "working", "idle"]) for (let n = 0; n < 7; n++) for (const hot of [false, true]) { LOG.on = []; flagSprite(n, 0.96, st, hot); const on = LOG.on.filter((e) => /ship-\d-[56]\.png$/.test(e.src ?? "")); LOG.on = null;
-    assert.equal(on.length, st === "blocked" || st === "done" ? 1 : 0, st); if (on[0]) { assert.ok(on[0].src.includes(`ship-${n + 1}-${st === "done" ? 6 : 5}.png`)); lines[st] = on[0].loop; } }
-  assert.ok(lines.done.period >= 2 * lines.blocked.period && lines.done.from >= 0.6 && lines.blocked.from < 0.5, "calm and never dim, against blinking");
+  const { flagSprite, LOG } = await loadMosses("flagSprite"), sample = (st, t) => { LOG.on = []; flagSprite(0, 0.96, st, false, t); const on = LOG.on.filter((e) => /ship-\d-[56]\.png$/.test(e.src ?? "")); LOG.on = null; return on[0]; };
+  for (const st of ["blocked", "done", "working", "idle"]) for (let n = 0; n < 7; n++) for (const hot of [false, true]) { LOG.on = []; flagSprite(n, 0.96, st, hot, 0); const on = LOG.on.filter((e) => /ship-\d-[56]\.png$/.test(e.src ?? "")); LOG.on = null;
+    assert.equal(on.length, st === "blocked" || st === "done" ? 1 : 0, st); if (on[0]) { assert.ok(on[0].src.includes(`ship-${n + 1}-${st === "done" ? 6 : 5}.png`)); assert.equal(on[0].loop, null, "no native loop"); } }
+  const ops = (st) => Array.from({ length: 13 }, (_, i) => sample(st, i * 200).did.opacity[0]);
+  const blk = ops("blocked"), dn = ops("done");
+  assert.ok(Math.min(...dn) >= 0.6 && Math.max(...dn) > 0.99 && Math.min(...blk) < 0.5 && Math.max(...blk) > 0.9, "calm and never dim, against blinking");
+  assert.ok(blk[2] > dn[2] && blk[5] < blk[2], "blocked blinks faster than done");
   for (let n = 1; n <= 7; n++) { const [a, b] = [alphaOf(`ship-${n}-5.png`), alphaOf(`ship-${n}-6.png`)]; assert.deepEqual([a.w, a.h], [b.w, b.h]); for (let y = 0; y < a.h; y += 3) for (let x = 0; x < a.w; x += 3) assert.equal(a.at(x, y), b.at(x, y), "the same shape"); }
 });
 
-test("the neon's pace: about 10 a second while one is at work, none at all without, once more when the last one stops; a ship put elsewhere is followed at once", async () => {
+test("the neon's pace: about 5 a second while one is at work, none at all without, once more when the last one stops; a ship put elsewhere is followed at once", async () => {
   const { MzNeon, SCENE } = await loadMosses("MzNeon", "SCENE"), real = Date.now, v = new MzNeon(); let clock = 1800000000000, tick, draws = 0; Date.now = () => clock;
   const ship = { id: "f", ship: 0, x: 200, y: 200, k: 0.96, st: "working", at: 0 }, go = (ms) => { draws = 0; for (const end = clock + ms; clock < end; clock += 16) tick({ notify: () => { draws++; v.render(); } }); return draws; };
   try { Object.assign(SCENE, { on: true, w: 1000, h: 900, fxUntil: 0, bodies: [], flagSpots: [{ ...ship, st: "idle" }] }); v.init(null, { timer: { every: (_ms, f) => { tick = f; } } });
-    assert.equal(go(6000), 0, "nobody at work"); SCENE.flagSpots = [ship]; const n = go(6000); assert.ok(n >= 58 && n <= 62, n + " in 6 s"); SCENE.fxUntil = clock + 6000; assert.ok(go(6000) <= 62, "not faster while something else moves");
+    assert.equal(go(6000), 0, "nobody at work"); SCENE.flagSpots = [ship]; const n = go(6000); assert.ok(n >= 28 && n <= 32, n + " in 6 s"); SCENE.fxUntil = clock + 6000; assert.ok(go(6000) <= 32, "not faster while something else moves");
     SCENE.flagSpots = [{ ...ship, x: 240 }]; assert.ok(go(48) >= 1, "moved: at once"); SCENE.flagSpots = [{ ...ship, st: "done" }]; assert.equal(go(6000), 1, "stopped: its light is taken away, then still");
   } finally { Date.now = real; }
 });
 
 test("the neon and the moons are redrawn together: no more redraws of the window than when they were one view, whatever the moons' step", async () => {
   const { MzNeon, MzMoons, SCENE } = await loadMosses("MzNeon", "MzMoons", "SCENE"), real = Date.now; let clock = 1800000000000; Date.now = () => clock;
-  try { for (const [step, most] of [[100, 10], [200, 10], [300, 10]]) { const ticks = [], at = new Set(), views = [new MzMoons(), new MzNeon()]; views[0].moons = () => ({ list: [], acts: [], step });
+  try { for (const [step, most] of [[200, 5], [400, 5], [600, 5]]) { const ticks = [], at = new Set(), views = [new MzMoons(), new MzNeon()]; views[0].moons = () => ({ list: [], acts: [], step });
       Object.assign(SCENE, { on: true, w: 1000, h: 900, fxUntil: 0, step: undefined, bodies: [{}], flagSpots: [{ id: "f", ship: 0, x: 200, y: 200, k: 0.96, st: "working", at: 0 }] });
       for (const v of views) v.init(null, { timer: { every: (_ms, f) => ticks.push(() => f({ notify: () => { at.add(clock); v.render(); } })) } });
       const run = (ms) => { for (const end = clock + ms; clock < end; clock += 4) if (clock % 16 === 0) for (const f of ticks) f(); }; run(1000); at.clear(); run(12000); assert.ok(at.size / 12 <= most + 0.5, `${step} ms: ${at.size / 12} a second`); }
@@ -94,7 +97,7 @@ test("the moons keep their own pace while a flagship works: worked out again abo
   const units = ["working", "idle", "idle"].map((status, i) => ({ id: "u" + i, status, title: "t", tab: i + 1, space: "One", island_title: "One", source: "app", address: "a" + i, labels: {} })), s = { key: "app:One", title: "One", units, rings: units.map((a) => [a]), tabs: units.map((a) => ({ ids: [a.id] })) };
   const real = Date.now; let clock = 1800000000000; Date.now = () => clock; try { SHARED.set("hansol.mzFlag", { "app:One": "u0" }); part.mzScene(div(), 20, 78, 1000, 900, [s], null, null); SCENE.fxUntil = 0; clock += 60000;
     const v = new MzMoons(); let n = 0; const m0 = v.moons; v.moons = (t) => { n++; return m0.call(v, t); };
-    for (let i = 0; i < 40; i++) { v.draw(); clock += 100; } assert.equal(SCENE.step, 100, "with a working flagship's neon: NEON_MS"); const want = 4000 / v.kept.step; assert.ok(Math.abs(n - want) <= 1, `${n} of 40 draws, a step of ${v.kept.step}`);
+    for (let i = 0; i < 40; i++) { v.draw(); clock += 100; } assert.equal(SCENE.step, 200, "with a working flagship's neon: NEON_MS"); const want = 4000 / v.kept.step; assert.ok(Math.abs(n - want) <= 1, `${n} of 40 draws, a step of ${v.kept.step}`);
     v.draw(); n = 0; v.draw(); assert.equal(n, 0); SCENE.hot = "u1"; v.draw(); assert.equal(n, 1); SCENE.bodies = [...SCENE.bodies]; v.draw(); assert.equal(n, 2); SCENE.hot = null;
   } finally { Date.now = real; }
 });

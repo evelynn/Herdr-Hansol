@@ -19,16 +19,17 @@ test("the picture follows the real state: decision over sending over waiting ove
   } finally { w.end(); }
 });
 
-test("its entrance: 1.6 s once the start-up veil is gone, a picture every 40 ms while the floor waits, then nothing more; skipped or played again: from the start", async () => {
-  const L = await loadMosses("BOOT_MS", "TICK_MS", "MzMain", "MAIN", "SCENE"), { MAIN, SCENE, SHARED, LOG } = L, p = Object.create(L.MossesPart.prototype); let t = 1800000000000; const real = Date.now; Date.now = () => t; try {
+test("its entrance: 1.6 s once the start-up veil is gone, a picture every 40 ms while the floor waits, then stepped motion on MOTION_MS; skipped or played again: from the start", async () => {
+  const L = await loadMosses("BOOT_MS", "TICK_MS", "MOTION_MS", "MzMain", "MAIN", "SCENE"), { MAIN, SCENE, SHARED, LOG } = L, p = Object.create(L.MossesPart.prototype); let t = 1800000000000; const real = Date.now; Date.now = () => t; try {
     const ticks = [], timer = { every: (ms, f) => ticks.push([ms, f]), after() {} }; let floor = 0, view; Object.assign(p, { isMosses: () => true, mz: { bootAt: t, busyUntil: t + L.BOOT_MS + 2000, slowAt: t } }); SCENE.on = true;
-    p.mzStartTimer({ new: (C) => { const v = new C(); if (C === L.MzMain) view = v; return v; }, timer }); assert.equal(p.mzMain, view); const tickFloor = ticks[0][1], own = []; view.init(null, { timer: { every: (ms, f) => own.push([ms, f]) } }); assert.equal(own[0][0], 40);
+    p.mzStartTimer({ new: (C) => { const v = new C(); if (C === L.MzMain) view = v; return v; }, timer }); assert.equal(p.mzMain, view); const tickFloor = ticks[0][1], own = []; view.init(null, { timer: { every: (ms, f) => own.push([ms, f]) } }); assert.equal(own[0][0], 16);
     const step = (ms) => { const out = []; for (const end = t + ms; t < end;) { t += 40; tickFloor({ notify: () => { floor++; MAIN.ready = t - p.mz.bootAt >= L.BOOT_MS; } }); own[0][1]({ notify: () => { LOG.on = []; view.draw(); const n = LOG.on.filter((e) => /carrier-in-/.test(e.src ?? "")).length, live = LOG.on.some((e) => e.id === "carrier-live"); LOG.on = null; out.push({ art: live || n === 38, warm: n >= 37, key: view.key }); } }); } return out; };
     const seen = (l) => l.map((x) => +x.key.split("|")[2]);
     const veil = step(L.BOOT_MS - 40); assert.equal(veil.length, 1, "under the veil: drawn once"); assert.deepEqual([veil[0].art, veil[0].warm], [false, true], "only its pictures read in, nothing shows through"); assert.ok(floor > 50);
     const play = (l) => { const s = seen(l); assert.equal(s[0], 0, "from the start"); assert.equal(s.at(-1), 1600); assert.equal(s.length, 41, "every 40 ms"); assert.ok(l.every((x) => x.art)); assert.ok(l.slice(0, -1).every((x) => x.warm) && !l.at(-1).warm, "read in till the end, then taken away"); };
-    step(0); floor = 0; play(step(1680)); assert.ok(floor <= 3, `the floor waited: ${floor} draws`); assert.deepEqual(step(20000), [], "then nothing more");
-    MAIN.k = 0.6; assert.deepEqual(seen(step(400)), [1600], "another view or size: the picture as it is, no entrance"); MAIN.look = "waiting"; assert.equal(step(400).length, 1);
+    step(0); floor = 0; play(step(1680)); assert.ok(floor <= 3, `the floor waited: ${floor} draws`);
+    const steady = step(20000); assert.ok(steady.length >= 95 && steady.length <= 105, `stepped motion at MOTION_MS: ${steady.length} in 20 s`); assert.ok(seen(steady).every((v) => v === 1600));
+    MAIN.k = 0.6; assert.ok(seen(step(400)).every((v) => v === 1600), "another view or size: the picture as it is, no entrance"); MAIN.look = "waiting"; assert.ok(step(400).length >= 1);
     p.mz.bootAt = t; p.mz.busyUntil = t + L.BOOT_MS + 2000; const again = step(400); assert.equal(again.length, 1); assert.equal(again[0].art, false, "boot: under the veil again"); p.mz.bootAt = t - L.BOOT_MS; play(step(1680)); // (the veil pressed away)
   } finally { Date.now = real; }
 });

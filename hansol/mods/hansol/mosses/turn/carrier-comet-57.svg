@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" width="480" height="480"><g transform="rotate(285 240 240)">
+  <g fill="none" stroke="#bdeaff">
+    <path d="M303.07 75.69 A176 176 0 0 1 416 240" stroke-width="11" opacity=".05"/>
+    <path d="M374.82 126.87 A176 176 0 0 1 416 240" stroke-width="8" opacity=".12"/>
+  </g>
+  <g fill="none" stroke="#bdeaff" stroke-width="4.5">
+    <path transform="rotate(-75 240 240)" opacity="0.020" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-70 240 240)" opacity="0.054" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-65 240 240)" opacity="0.097" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-60 240 240)" opacity="0.147" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-55 240 240)" opacity="0.203" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-50 240 240)" opacity="0.265" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-45 240 240)" opacity="0.331" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-40 240 240)" opacity="0.402" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-35 240 240)" opacity="0.477" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-30 240 240)" opacity="0.555" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-25 240 240)" opacity="0.638" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-20 240 240)" opacity="0.724" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-15 240 240)" opacity="0.813" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-10 240 240)" opacity="0.905" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+    <path transform="rotate(-5 240 240)" opacity="1.000" d="M416 240 A176 176 0 0 1 415.33 255.34"/>
+  </g>
+  <g fill="#c8efff">
+    <circle cx="416" cy="240" r="17" opacity=".06"/>
+    <circle cx="416" cy="240" r="11" opacity=".16"/>
+    <circle cx="416" cy="240" r="7" opacity=".38"/>
+    <circle cx="416" cy="240" r="4.8" fill="white"/>
+  </g>
+</g></svg>

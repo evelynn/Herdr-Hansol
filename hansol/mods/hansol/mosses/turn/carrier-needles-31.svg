@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 480 480" width="480" height="480" fill="#91d6ff" stroke="#91d6ff"><g transform="rotate(155 240 240)">
+  <g id="needle"><g>
+    <path d="M240 87 L232 139 L248 139 Z" stroke-linejoin="round" stroke-width="36" opacity=".045"/>
+    <path d="M240 82 L227 141 M240 82 L253 141" stroke-width="21" opacity=".08"/>
+    <path d="M240 82 L226 142 M240 82 L254 142" stroke-width="12" opacity=".16"/>
+    <path d="M240 73 L222 140 L234 149 Z M240 73 L258 140 L246 149 Z" stroke="none"/>
+    <path d="M240 74 L231 146 L234 149 Z M240 74 L249 146 L246 149 Z" fill="white" stroke="none"/>
+  </g></g>
+  <use xlink:href="#needle" transform="rotate(180 240 240)"/>
+</g></svg>

@@ -16,7 +16,7 @@ test("nothing is slid by the App while the satellites only go round; the arcs an
   const w = await scene([unit(0, "working", { helpers: 2, shells: 1 }), unit(1, "working"), unit(2, "idle"), unit(3, "idle", { shells: 2 })]); try {
     for (let i = 0; i < 30; i++) { for (const v of [w.moons, w.orbit]) assert.deepEqual(w.look(v).filter((e) => e.slide.length).map((e) => e.id), []); w.wait(300); }
     const marks = () => w.look(w.moons).filter((e) => !e.id && e.at.length === 2 && e.at.every((v) => v !== 0)).map((e) => e.at), arcs = () => w.look(w.moons).filter((e) => /^mz-a-/.test(e.id ?? "")).map((e) => e.id + e.at.map(Math.round));
-    const a = marks(); assert.ok(a.length >= 4, "marks drawn"); assert.ok(w.SCENE.step <= 100); w.wait(100); const b = marks(); if (a.length === b.length) a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 3, "a small step")); assert.ok(arcs().length >= 1);
+    const a = marks(); assert.ok(a.length >= 4, "marks drawn"); assert.ok(w.SCENE.step <= 200); w.wait(100); const b = marks(); if (a.length === b.length) a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 3, "a small step")); assert.ok(arcs().length >= 1);
     assert.deepEqual(w.BAD, []);
   } finally { w.end(); }
 });
@@ -38,9 +38,9 @@ test("satellites kept for the next work (mz.keep): the disc's own colours, one p
   assert.deepEqual([total(two), total(all)], [total(none), total(none)], "the same shapes"); assert.deepEqual([two.step, all.step], [none.step, none.step]);
 });
 
-test("the views' beats come on the same ticks: 100, 200 and 300 ms", async () => {
-  const w = await scene([unit(0, "idle")]); try { w.SCENE.on = true; const at = {}, ticks = []; for (const ms of [100, 200, 300]) { at[ms] = []; w.beat({}, { timer: { every: (_n, f) => ticks.push(() => f({ notify: () => at[ms].push(w.now()) })) } }, () => ms); }
+test("the views' beats come on the same ticks: 200, 400 and 600 ms", async () => {
+  const w = await scene([unit(0, "idle")]); try { w.SCENE.on = true; const at = {}, ticks = []; for (const ms of [200, 400, 600]) { at[ms] = []; w.beat({}, { timer: { every: (_n, f) => ticks.push(() => f({ notify: () => at[ms].push(w.now()) })) } }, () => ms); }
     for (let t = 0; t < 12000; t += 16) { for (const f of ticks) f(); w.wait(16); }
-    assert.ok(at[100].length > 115 && at[100].length < 122, at[100].length + " in 12 s"); for (const ms of [200, 300]) for (const t of at[ms].slice(1)) assert.ok(at[100].includes(t), ms + " ms falls on a 100 ms tick"); assert.ok(Math.abs(at[300].length - 40) <= 1);
+    assert.ok(at[200].length > 57 && at[200].length < 63, at[200].length + " in 12 s"); for (const ms of [400, 600]) for (const t of at[ms].slice(1)) assert.ok(at[200].includes(t), ms + " ms falls on a 200 ms tick"); assert.ok(Math.abs(at[600].length - 20) <= 1);
   } finally { w.end(); }
 });
