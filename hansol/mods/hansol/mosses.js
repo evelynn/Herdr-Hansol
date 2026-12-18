@@ -78,7 +78,9 @@ const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, T
 // MzOrbit (the trails, the lines to the plates, the flagships, what is pressed) is drawn every LINES_MS. The moons, their turning arcs (svgs the App spins) and their marks are drawn often (MzMoons).
 // Nothing is slid by the App (transition) without an end: that redraws the whole window 60 times a second.
 // All of it was one view drawn 30 times a second; a draw over the App's limit showed "interrupted" (2026-12-03).
-const LINES_MS = 240;
+// Redrawing any view redraws the whole window, so steady motion ticks only on multiples of MOTION_MS.
+const MOTION_MS = 100;
+const LINES_MS = 3 * MOTION_MS;
 // 2026-11-26 the colours of the concept picture (navy glass, a cyan accent, pale thin lines): the same set as P of common.js, so the windows match
 // Around a moon each mark has its own lane (px past the moon's edge), so they never cross (2026-11-27):
 // ring: the working arcs (and where a beam lands), act: the shell arc, mark: the selected ring, sub: the companion symbols.
@@ -216,8 +218,8 @@ function flagSprite(n, k, st = "idle", hot = false) {
   return el.opacity(st === "idle" ? 0.6 : 1);
 }
 // 2026-12-15 (user: "외곽선을 따라 회전하는 푸른 네온", not its engines) a flagship at work: its outline faint, a light with a fading tail running along it, a lap in NEON_LAP.
-// The App's own loops only swing between two values, so MzNeon draws it, NEON_MS apart (about 17 a second). Each ship's tail is its own paths.
-const NEON_LAP = 2400, NEON_MS = 60, NEON_TAIL = 0.42, NEON_BANDS = 8;
+// The App's own loops only swing between two values, so MzNeon draws it, NEON_MS apart (10 a second). Each ship's tail is its own paths.
+const NEON_LAP = 2400, NEON_MS = MOTION_MS, NEON_TAIL = 0.42, NEON_BANDS = 8;
 /** The points of the closed line from a to b (laps, a < b; any lap). */
 const lapPart = (line, a, b) => { const N = line.length, at = (q) => { const i = Math.floor(q), f = q - i, p = line[((i % N) + N) % N], r = line[(((i + 1) % N) + N) % N]; return [p[0] + (r[0] - p[0]) * f, p[1] + (r[1] - p[1]) * f]; };
   const out = [at(a * N)]; for (let i = Math.floor(a * N + 0.01) + 1; i < b * N - 0.01; i++) out.push(at(i)); out.push(at(b * N)); return out; };
@@ -282,7 +284,7 @@ class MzMoons extends View {
     if (!SCENE.on || !SCENE.bodies.length) return el;
     SCENE.nMoons = (SCENE.nMoons ?? 0) + 1; const k0 = this.kept;
     if (!k0 || ms - k0.at > k0.step - NEON_MS / 2 || SCENE.fxUntil > ms || k0.bodies !== SCENE.bodies || k0.hot !== SCENE.hot) this.kept = { at: ms, bodies: SCENE.bodies, hot: SCENE.hot, ...this.moons(ms) }; // (the moons at their own pace, as ever: the marks' draws between lay the same paths again)
-    const { list, acts, step } = this.kept; SCENE.step = acts.some((a) => a.marks.length) || (step === 80 && neonShips(ms).length) ? Math.min(NEON_MS, step) : step; // (80: between the neon's ticks, the window would be redrawn at both)
+    const { list, acts, step } = this.kept; SCENE.step = acts.some((a) => a.marks.length) || neonShips(ms).length ? Math.min(NEON_MS, step) : step; // (marks or a working flagship's neon: tick at NEON_MS, which divides every moon step)
     for (const [path, colour] of list) el.child(globalThis.window.paint_path(path, colour).absolute().inset_0());
     for (const a of acts) this.act(el, a, ms);
     return el;
@@ -313,7 +315,7 @@ class MzMoons extends View {
     }
     MOON_C.forEach(([dark, lit, craters], i) => { const m = discs[i]; if (m.dark) { put(m.dark, tn(dark)); put(m.lit, tn(lit)); put(m.craters, tn(craters)); } if (m.far) put(m.far, tn(lit + "4d")); });
     if (mark) put(mark, NEON);
-    const want = 800 / Math.max(1, fast); return { step: want >= 120 ? 120 : want >= 80 ? 80 : want >= 60 ? 60 : 40, list, acts }; // (ticks of beat's clock)
+    const want = 800 / Math.max(1, fast); return { step: want >= 3 * MOTION_MS ? 3 * MOTION_MS : want >= 2 * MOTION_MS ? 2 * MOTION_MS : MOTION_MS, list, acts }; // (ticks of beat's clock)
   }
 }
 
@@ -439,7 +441,7 @@ const foldBox = (key, rows, open) => {
 };
 
 // The lights of the flagships at work (shipNeon), a view of its own over the moons (2026-12-17, #114): the moons' view was drawn at the neon's pace too, all its paths laid again only for it.
-// With none at work it never draws; where a ship was put elsewhere it follows with MzOrbit. Its ticks are the moons' own or fall on them (40, 60, 120 ms): every view's redraw is the whole window's.
+// With none at work it never draws; where a ship was put elsewhere it follows with MzOrbit. Its ticks are the moons' own or fall on them (100, 200, 300 ms): every view's redraw is the whole window's.
 const neonShips = (ms) => (SCENE.flagSpots ?? []).filter((f) => f.st === "working" && ms - f.at >= SORTIE_MS && !SCENE.recalls?.some((o) => o.id === f.id)); // (not while it flies)
 class MzNeon extends View {
   init(_p, cx) { beat(this, cx, (t) => !this.lit && !neonShips(t).length ? Infinity : SCENE.flagSpots !== this.spots ? ORBIT_MS : Math.min(NEON_MS, SCENE.step ?? NEON_MS)); }
