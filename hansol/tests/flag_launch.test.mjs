@@ -32,8 +32,7 @@ test("an order held 58.5 s by a draft in the flagship's box still goes, once, an
 test("the launch: its role file, its tools all on (#106), the order last on one line; one over 8,000 characters goes by hc send once it is ready", async () => {
   const w = await world(); try {
     launch(w, "첫 줄\n‘둘째’ 줄"); const v = argv(w);
-    assert.deepEqual(v.slice(0, 4), ["claude", "--allowedTools=Bash(hc:*)", "--append-system-prompt-file", ROLE]); assert.equal(v.length, 5); assert.ok(v[4].includes('--append-system-prompt-file "/app/mods/hansol/crew-role.md" "<승무원에게 시킬 일>"'));
-    assert.ok(v[4].startsWith("[기함 지령 #1] 첫 줄 ⏎ '둘째' 줄 ⏎ 행성계: Alpha"), v[4].slice(0, 80)); assert.ok(!/[\n‘’]/.test(v[4]), "PowerShell ends a '…' string at a curly quote too"); assert.ok(v[4].includes("- Alpha2 · Alpha 2"));
+    assert.deepEqual(v.slice(0, 4), ["claude", "--allowedTools=Bash(hc:*)", "--append-system-prompt-file", ROLE]); assert.equal(v.length, 5);    assert.ok(v[4].startsWith("[기함 지령 #1] 첫 줄 ⏎ '둘째' 줄 ⏎ 승무원: "), v[4].slice(0, 80)); assert.ok(!/[\n‘’]/.test(v[4]), "PowerShell ends a '…' string at a curly quote too"); assert.ok(v[4].includes("Alpha2 "));
   } finally { w.end(); }
   const u = await world(); try {
     const name = launch(u, "긴 지령 " + "가".repeat(8001)), a = { ...u.agent("Alpha", 9), id: "app:new", address: "tNew", name, tab: name, status: "working" }; assert.equal(argv(u).length, 4, "not an argument"); u.list.push(a);

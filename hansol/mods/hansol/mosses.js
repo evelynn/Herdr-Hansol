@@ -71,7 +71,7 @@ const SORTIE_MS = 1600; // 2026-12-12 a mission's end: the flagship's lines stay
 // Kept in shared "hansol.mzTold" so a reload of the mod does not forget it (a plain Map made every order after an install say "승무원 추가" again)
 const TOLD = { get: (id) => shared("hansol.mzTold")?.[id], set: (id, crew) => setShared("hansol.mzTold", { ...(shared("hansol.mzTold") ?? {}), [id]: crew }) };
 // A flagship's role: its system prompt at launch (flagArgv), and the end of the first order to a satellite made the flagship by hand, or after a /clear (mzOrderAnew, #54) or, when that one went to the new session unknown, the text after it (mzRoleText, #58); no other order has it (#46).
-const roleFile = () => `${appHome()}/mods/hansol/flagship-role.md`, crewRole = () => `${appHome()}/mods/hansol/crew-role.md`.replaceAll("\\", "/"); // (2026-12-17 #106: the crew's, in the command a flagship adds crew with)
+const roleFile = () => `${appHome()}/mods/hansol/flagship-role.md`;
 const BEAM_MS = 1400, ORDERED_MS = 10000, CARRIER = "carrier"; // 2026-12-11 the mothership: its console under a system, an order's / a report's / a message's beam, the flagship's gold (panel.js crown)
 const FLY_MS = 2000; // 2026-12-10 a new agent: its satellite flies in from far away for FLY_MS, is caught by its orbit, then its plate and its line in the lists appear
 const WARP_MS = 2400, WARP_SWITCH = WARP_MS / 2, FX_MS = 900, TILT_MIN = 0.12, TILT_MAX = 0.9, ORBIT_MS = 33;
@@ -1307,7 +1307,7 @@ export class MossesPart {
     this.mzOrder(cur, picks, flag, c, input, said, { fresh, role });
   }
   /** The order as at launch, its crew listed whole. */
-  mzBrief(cur, flag, picks, said, no) { return briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id).map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: spaces().find((s) => s.name === String(cur.title))?.id, folder: flag.cwd ?? cur.units.find((a) => a.cwd)?.cwd, crewRole: crewRole() }, no); }
+  mzBrief(cur, flag, picks, said, no) { return briefing(flag, cur.units.filter((a) => picks.has(a.id) && a.id !== flag.id), said, no); }
   /** 2026-12-16 (기함 지령 #58) What follows the order no that went into a new session alone (mz-deliver.js remind): the crew and the role, no order's head (it is none). null: the role file was not read. */
   async mzRoleText(key, id, no) {
     let role = null; try { role = await readTextFile(roleFile()); } catch {}
@@ -1315,7 +1315,7 @@ export class MossesPart {
     if (!role) { this.mzLog("역할 파일을 읽지 못함 · 역할 다시 전달 안 함", ROSE); return null; }
     const fleet = cur.units.filter(reachable), off = new Set(shared("hansol.mzCrewOff")?.[key] ?? []), over = new Set(crewOf(id, fleet).over.map((a) => a.id)), crew = fleet.filter((a) => a.id !== id && !off.has(a.id) && !over.has(a.id)); // (as mzOrderFleet)
     TOLD.set(id, crew.map((a) => a.address));
-    return [`[기함 역할 #${no}] 세션이 초기화되어 역할과 승무원을 다시 전달함. 새 지령이 아님: 받은 지령 #${no} 을 이 역할에 따라 계속할 것.`, ...this.mzBrief(cur, flag, new Set(crew.map((a) => a.id)), "", no).split("\n").slice(1), role.trim()].join("\n");
+    return [`[기함 역할 #${no}] 초기화되어 역할을 다시 보냄. 새 지령 아님: 지령 #${no} 계속.`, ...this.mzBrief(cur, flag, new Set(crew.map((a) => a.id)), "", no).split("\n").slice(1), role.trim()].join("\n");
   }
   mzOrderFleet(cur, c2, input, text) {
     const so = this.mzPends().find((x) => x.key === cur.key), more = so ? String(text ?? input?.value() ?? "").trim() : "";
@@ -1331,7 +1331,7 @@ export class MossesPart {
     if (!said || so) return err("지령을 입력하세요");
     const sp = spaces().find((s) => s.name === String(cur.title)); if (!sp) return err("작업 공간을 찾지 못함");
     const m = this.mz, t = Date.now(), name = `기함 ${hms(t).slice(0, 5)}`, folder = cur.units.find((a) => a.cwd)?.cwd, no = nextOrderNo(shared("hansol.mzOrders"));
-    const brief = briefing({ id: null }, crew.map((a) => ({ ...a, task: taskOf(a) })), said, cur.title, { space: sp.id, folder, crewRole: crewRole() }, no), long = brief.length > LONG_ORDER; // (where it may add crew: filled here, not guessed)
+    const brief = briefing({ id: null }, crew, said, no), long = brief.length > LONG_ORDER;
     try { run("tab.new", { space: sp.id, name, ...(folder ? { folder } : {}), argv: flagArgv(roleFile(), long ? null : brief), focus: false }); } // a new agent of its own, apart from the crew, with its role and its first order (#39: by hc send once ready, a claude still starting lost it)
     catch (e) { return err(`기함 출격 실패: ${String(e?.message ?? e).slice(0, 60)}`); }
     try { input?.set_value(""); } catch {}

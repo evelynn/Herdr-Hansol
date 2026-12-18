@@ -140,7 +140,7 @@ test("review 11: the /clear before an order sent after it is its own, also writt
 
 // 2026-12-16 (기함 지령 #54, user): "기함 초기화시 초기화 전달후 오케스트레이션 다시 전달해야함".
 const ROLE = "/app/mods/hansol/flagship-role.md", withRole = (w) => { w.FILES.set(ROLE, "# 기함 역할\n나눠 맡김\n"); }, session = (w, id, sid) => { w.list.find((a) => a.id === id).session_id = sid; }, texts = (w) => w.SENDS.map((s) => s[1]);
-const ANEW = (n, t) => new RegExp(`^\\[기함 지령 #${n}\\] ${t} ⏎ 행성계: Alpha ⏎ 증원.* ⏎ 승무원 \\(.*Alpha2 · Alpha 2.*Alpha3 · Alpha 3.* ⏎ # 기함 역할 ⏎ 나눠 맡김$`);
+const ANEW = (n, t) => new RegExp(`^\\[기함 지령 #${n}\\] ${t} ⏎ 승무원: .*Alpha2 .*Alpha3 .* ⏎ # 기함 역할 ⏎ 나눠 맡김$`);
 
 /** A terminal as it was measured (2026-12-16, #58): what is sent is taken by the session it is in by then (at); the list (its session_id) says so only later. */
 function claudeIn(w) {
@@ -152,7 +152,7 @@ function claudeIn(w) {
   return Object.assign(t, { clear(sid) { t.at = sid; t.clearAt = Date.now() - 1; }, restart(sid) { t.at = sid; t.clearAt = null; }, list: (sid) => session(w, ID, sid ?? t.at), release() { t.hold = false; for (const x of t.held.splice(0)) take(x); },
     roles: (s) => (t.taken[s] ?? []).filter((x) => x.includes("# 기함 역할")).length, orders: (s) => (t.taken[s] ?? []).flatMap((x) => [...x.matchAll(/^\[기함 지령 #(\d+)\]/g)].map((m) => Number(m[1]))) });
 }
-const AGAIN = (n) => new RegExp(`^\\[기함 역할 #${n}\\] .* ⏎ 행성계: Alpha ⏎ 증원.* ⏎ 승무원 \\(.*Alpha2 · Alpha 2.*Alpha3 · Alpha 3.* ⏎ # 기함 역할 ⏎ 나눠 맡김$`);
+const AGAIN = (n) => new RegExp(`^\\[기함 역할 #${n}\\] .* ⏎ 승무원: .*Alpha2 .*Alpha3 .* ⏎ # 기함 역할 ⏎ 나눠 맡김$`);
 
 test("#58: an order right after the person's /clear (its session is still the old one, it arrives in the new): its text at once and alone, then the crew and the role, once", () => on({}, async (w) => {
   const t = claudeIn(w); w.order("하나"); await w.later(10); t.clear("S2"); w.order("둘"); await w.later(5); assert.deepEqual(texts(w), ["[기함 지령 #1] 하나 ⏎ 승무원 추가: Alpha2 · Alpha 2 / Alpha3 · Alpha 3", "[기함 지령 #2] 둘"]); assert.equal(w.st.looks.length, 0, "no look before it");
@@ -244,7 +244,7 @@ test("#54: sent again, or only after an approval, it is the same text with the r
 });
 
 test("#54: the role file not read: the order goes all the same, the log says so", () => on({}, async (w) => {
-  w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2", was: true }; await w.later(10); w.order("둘"); await w.later(10); assert.match(texts(w)[1], /^\[기함 지령 #2\] 둘 ⏎ 행성계: Alpha/); assert.ok(!texts(w)[1].includes("기함 역할")); assert.ok(w.log().some((t) => t.startsWith("역할 파일을 읽지 못함")));
+  w.order("하나"); await w.later(10); session(w, ID, "S2"); w.st.see = { sid: "S2", was: true }; await w.later(10); w.order("둘"); await w.later(10); assert.match(texts(w)[1], /^\[기함 지령 #2\] 둘 ⏎ 승무원: /); assert.ok(!texts(w)[1].includes("기함 역할")); assert.ok(w.log().some((t) => t.startsWith("역할 파일을 읽지 못함")));
 }));
 
 // 2026-12-16 (user: "오케스트레이션 지시가 자동으로 전달되지않음"): a satellite made the flagship by hand was never given the role.

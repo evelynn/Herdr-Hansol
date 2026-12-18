@@ -27,8 +27,8 @@ test("the button: /clear, then the order with the whole crew (TOLD anew), then i
   const { w, box, press, hcs } = await drawer((a) => (a[0] === "get" ? live("idle") : null)); try {
     await press(); const sends = w.SENDS.filter((s) => s[0] === "Alpha2");
     assert.deepEqual(hcs().filter((c) => !c.startsWith("get")), ["keys Alpha2", "send Alpha2"], "/clear first, then the order");
-    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes("행성계: Alpha"), "as a first order"); assert.ok(text.endsWith(" ⏎ # 기함 역할")); assert.equal(text.split("# 기함 역할").length, 2);
-    assert.ok(text.includes("Alpha1 · Alpha 1") && text.includes("Alpha3 · Alpha 3"), "the crew list again");    assert.equal(box.v, ""); assert.ok(w.log().includes("기함 초기화 · Alpha 2"));
+    const text = sends[0][1]; assert.match(text, /^\[기함 지령 #\d+\] 새 일을 하라/); assert.ok(text.includes(" ⏎ 승무원: "), "as a first order"); assert.ok(text.endsWith(" ⏎ # 기함 역할")); assert.equal(text.split("# 기함 역할").length, 2);
+    assert.ok(text.includes("Alpha1 ") && text.includes("Alpha3 "), "the crew list again");    assert.equal(box.v, ""); assert.ok(w.log().includes("기함 초기화 · Alpha 2"));
   } finally { w.end(); }
 });
 

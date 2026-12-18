@@ -60,7 +60,7 @@ function meaning(text, b, chosen, was) {
 }
 
 /** #138 user: "음성으로 전달받은 명령은 해석해서 처리". Goes after an order given by voice. */
-export const HEARD_NOTE = " (음성으로 받아 적은 지령. 잘못 적힌 낱말은 문맥으로 해석해 처리하고, 뜻이 갈리면 먼저 확인)";
+export const HEARD_NOTE = " (음성 받아쓰기: 틀린 낱말은 문맥으로 해석, 뜻이 갈리면 확인)";
 
 // ---- what is said
 /** A text for the voice: no markdown, links, paths' slashes or marks read out; its first SAY_MAX letters. */

@@ -81,17 +81,11 @@ export async function clearFlag(io, address, waitMs = 30000, stepMs = 1000) {
   return `기함이 ${Math.round(waitMs / 1000)}초 안에 입력을 받을 수 있게 되지 않음`;
 }
 
-/** The first order to a flagship: the order and what differs by work space (how to add crew, the crew). Its role is apart, flagship-role.md (a system prompt given at launch, #46; after a /clear mosses.js mzOrderAnew puts it behind this, #54).
- *  home: { space, folder, crewRole } of the flagship's space, and the crew's role file (crew-role.md: a system prompt of the crew it adds, #106), filled by the carrier (the flagship does not guess them). */
-export function briefing(flag, fleet, order, title, home, no) {
+/** The first order to a flagship: the order and its crew, one line (2026-12-18 user: only what it needs). Its role and how to add crew are apart: flagship-role.md (a system prompt given
+ *  at launch, #46; after a /clear mosses.js mzOrderAnew puts it behind this, #54), and flag-gate puts both at the start of each of its conversations. */
+export function briefing(flag, fleet, order, no) {
   const crew = (fleet ?? []).filter((a) => a.id !== flag.id);
-  return [
-    headed(order, no),
-    `행성계: ${title ?? ""}`,
-    home?.space ? `증원(최대 ${ADD_CAP}명): hc run --bg --name <영문 소문자 이름> ${home.folder ? `--cwd "${home.folder}" ` : ""}--label herdr.space=${home.space} claude '--allowedTools=Bash(hc:*)' ${home.crewRole ? `--append-system-prompt-file "${home.crewRole}" ` : ""}"<승무원에게 시킬 일>" (이 명령의 마지막 인자로 줌: 시동 중인 승무원에게 hc send 로 보낸 글은 사라질 수 있음)` : "증원: 작업공간 정보가 없어 승무원을 추가하지 마십시오.",
-    "승무원 (주소 · 이름 · 상태 · 하는 일):",
-    ...(crew.length ? crew.map((a) => `- ${a.address} · ${a.name || "-"} · ${a.status || "-"}${a.task ? ` · ${String(a.task).slice(0, 60)}` : ""}`) : [home?.space ? "- 없음: 맡길 일이 있으면 증원하십시오" : "- 없음"]),
-  ].join("\n");
+  return [headed(order, no), `승무원: ${crew.map((a) => `${a.address} ${a.status || "?"}`).join(", ") || "없음"}`].join("\n");
 }
 
 /** 2026-12-15 (#39) the command that launches a flagship. Its role is a system prompt (it outlives /clear), and the first order is claude's last argument: an hc send to a claude
